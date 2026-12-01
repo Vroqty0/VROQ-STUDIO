@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1C1C1F"/>
+      <stop offset="1" stop-color="#0A0A0B"/>
+    </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FF2A44"/>
+      <stop offset="1" stop-color="#B00A1E"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="none" stroke="#34343A" stroke-width="6"/>
+  <!-- V made of two blades; the right blade is a play-arrow edge -->
+  <path d="M120 132 L204 132 L262 300 L320 132 L392 132 L292 392 L232 392 Z" fill="url(#red)"/>
+  <!-- timeline marks -->
+  <rect x="120" y="416" width="72" height="14" rx="7" fill="#E5102A"/>
+  <rect x="204" y="416" width="112" height="14" rx="7" fill="#8A8A92"/>
+  <rect x="328" y="416" width="64" height="14" rx="7" fill="#34343A"/>
+</svg>

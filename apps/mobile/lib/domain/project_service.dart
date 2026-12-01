@@ -96,6 +96,9 @@ class ProjectService extends ChangeNotifier {
 
   Future<OpenResult> open(String id) => _run(() async {
         final r = await store.load(id);
+        try {
+          await store.cleanupPartials(id); // leftovers of a killed import
+        } catch (_) {}
         _current = r.manifest;
         await index.upsert(ProjectSummary.fromManifest(r.manifest));
         await index.markOpened(id, DateTime.now());

@@ -14,9 +14,13 @@
 `format: "vroq"`, `formatVersion`, `id`, `name`, `createdAt`, `modifiedAt` (ISO-8601 UTC),
 `timeline {width, height, fpsNum, fpsDen, aspect}`, `tracks[] {id, kind, name, locked, hidden, muted, clips[]}`,
 `clips[] {id, assetId, startUs, sourceInUs, durationUs}` (zaman: tamsayı mikrosaniye),
-`assets[] {id, kind, relativePath, sha256?, sizeBytes?}`, `export {preset, container, videoCodec, audioCodec, ...}`.
+`assets[] {id, kind, relativePath, sha256?, sizeBytes?, name?, media?}`, `export {preset, container, videoCodec, audioCodec, ...}`.
 
-Doğrulama: çözünürlük çift sayı ve 16–8192; asset yolu göreli ve proje içinde; her clip var olan bir asset'e işaret eder.
+`media {durationUs?, width?, height?, rotation?, frameRate?, videoCodec?, audioCodec?, sampleRate?, channels?, bitrateBps?, mimeType?}` — içe aktarmada okunan teknik bilgi; tümü isteğe bağlı (eski dosyalar aynen açılır, sürüm artırımı gerekmedi). `width/height` kodlanmış boyuttur; ekranda `rotation` uygulanır.
+
+İçe aktarılan medya `assets/<assetId>.<uzantı>` olarak kopyalanır (asıl adı `name` alanında). Kopya önce `.part` dosyasına yazılır, sonra yeniden adlandırılır; yarım kalan `.part` dosyaları proje açılırken silinir. Küçük resimler `cache/thumbs/<assetId>.jpg` (yeniden üretilebilir önbellek). Aynı SHA-256'ya sahip dosya ikinci kez eklenmez. Medya kaldırılırken önce manifest kaydedilir, dosyalar sonra silinir.
+
+Doğrulama: çözünürlük çift sayı ve 16–8192; asset yolu göreli ve proje içinde (`..`, `.`, boş parça, `\\`, `:` yasak); her clip var olan bir asset'e işaret eder.
 
 ## Kayıt güvenliği
 1. Yeni içerik `manifest.json.tmp`'ye yazılır ve flush edilir.

@@ -8,5 +8,8 @@
 | SQLite | Public domain |
 | Rust std | MIT / Apache-2.0 |
 
-## Karar bekleyen: FFmpeg (Phase 2'den önce)
-Öneri: **LGPL derleme, dinamik bağlama** (Android'de ayrı `.so`), GPL bileşenleri (x264, x265) hariç; H.264/HEVC kodlama için cihazın donanım encoder'ı (MediaCodec) kullanılır. Bu, patent ve lisans riskini en aza indirir. Karar kayda geçmeden FFmpeg eklenmeyecek.
+## FFmpeg kararı (2026-12-01): LGPL + MediaCodec
+- FFmpeg **LGPL-2.1+** yapılandırmasıyla derlenecek (`--disable-gpl --disable-nonfree`), Android'de ayrı `.so` olarak **dinamik** bağlanacak; kaynak/derleme betiği depoda tutulacak.
+- GPL bileşenleri (x264, x265, fdk-aac vb.) **kullanılmaz**. H.264/HEVC/AAC kodlama cihazın donanım kodlayıcısıyla (Android `MediaCodec`) yapılır.
+- Gerekçe: uygulama kapalı kaynak kalabilir ve Play Store'a uygundur; patent riskini platform kodlayıcısı taşır.
+- Phase 2'nin ilk dilimi (içe aktarma, meta veri, küçük resim) FFmpeg'e gerek duymadan Android'in kendi `MediaMetadataRetriever`/`MediaExtractor` API'leriyle yapıldı. FFmpeg, platformun okuyamadığı biçimler (MKV/WEBM ayrıntıları, FLAC vb.) ve dönüştürme araçları için eklenecek.

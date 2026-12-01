@@ -16,3 +16,15 @@ ProjectNameError? validateProjectName(String name) {
 
 /// Width/height must be even (H.264 4:2:0 requirement) and within sane bounds.
 bool isValidDimension(int v) => v >= 16 && v <= 8192 && v.isEven;
+
+/// True for a non-empty, forward-slash path that stays inside its base
+/// folder: no absolute path, drive letter, backslash, empty, `.` or `..`
+/// segment.
+bool isSafeRelativePath(String rel) {
+  if (rel.isEmpty || rel.startsWith('/') || rel.contains('\\')) return false;
+  if (rel.contains(':')) return false; // C:\ or URI schemes
+  for (final seg in rel.split('/')) {
+    if (seg.isEmpty || seg == '.' || seg == '..') return false;
+  }
+  return true;
+}

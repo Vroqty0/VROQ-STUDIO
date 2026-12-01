@@ -151,6 +151,93 @@ class TimelineSettings {
 
 enum AssetKind { video, audio, image, font, subtitle }
 
+int? _optInt(Map<String, dynamic> m, String key) {
+  final v = m[key];
+  if (v == null) return null;
+  if (v is int) {
+    if (v < 0) throw FormatException('Negative "$key"');
+    return v;
+  }
+  throw FormatException('Invalid "$key"');
+}
+
+/// Technical metadata read from a media file when it was imported
+/// (Android: MediaMetadataRetriever / MediaExtractor; later: FFmpeg probe).
+/// Every field is optional because not every container reports everything.
+class MediaInfo {
+  const MediaInfo({
+    this.durationUs,
+    this.width,
+    this.height,
+    this.rotation = 0,
+    this.frameRate,
+    this.videoCodec,
+    this.audioCodec,
+    this.sampleRate,
+    this.channels,
+    this.bitrateBps,
+    this.mimeType,
+  });
+
+  final int? durationUs;
+
+  /// Stored (encoded) size; see [displayWidth] for the rotated size.
+  final int? width;
+  final int? height;
+
+  /// Clockwise rotation the player must apply: 0, 90, 180 or 270.
+  final int rotation;
+  final double? frameRate;
+  final String? videoCodec;
+  final String? audioCodec;
+  final int? sampleRate;
+  final int? channels;
+  final int? bitrateBps;
+  final String? mimeType;
+
+  bool get _swapped => rotation == 90 || rotation == 270;
+  int? get displayWidth => _swapped ? height : width;
+  int? get displayHeight => _swapped ? width : height;
+
+  Map<String, dynamic> toJson() => {
+        if (durationUs != null) 'durationUs': durationUs,
+        if (width != null) 'width': width,
+        if (height != null) 'height': height,
+        if (rotation != 0) 'rotation': rotation,
+        if (frameRate != null) 'frameRate': frameRate,
+        if (videoCodec != null) 'videoCodec': videoCodec,
+        if (audioCodec != null) 'audioCodec': audioCodec,
+        if (sampleRate != null) 'sampleRate': sampleRate,
+        if (channels != null) 'channels': channels,
+        if (bitrateBps != null) 'bitrateBps': bitrateBps,
+        if (mimeType != null) 'mimeType': mimeType,
+      };
+
+  factory MediaInfo.fromJson(Map<String, dynamic> m) {
+    final rotation = _optInt(m, 'rotation') ?? 0;
+    if (!const {0, 90, 180, 270}.contains(rotation)) {
+      throw const FormatException('Invalid rotation');
+    }
+    final fr = m['frameRate'];
+    if (fr != null && (fr is! num || fr <= 0 || fr > 1000)) {
+      throw const FormatException('Invalid frameRate');
+    }
+    return MediaInfo(
+      durationUs: _optInt(m, 'durationUs'),
+      width: _optInt(m, 'width'),
+      height: _optInt(m, 'height'),
+      rotation: rotation,
+      frameRate: (fr as num?)?.toDouble(),
+      videoCodec: _opt<String?>(m, 'videoCodec', null),
+      audioCodec: _opt<String?>(m, 'audioCodec', null),
+      sampleRate: _optInt(m, 'sampleRate'),
+      channels: _optInt(m, 'channels'),
+      bitrateBps: _optInt(m, 'bitrateBps'),
+      mimeType: _opt<String?>(m, 'mimeType', null),
+    );
+  }
+}
+
 class AssetRef {
   const AssetRef({
     required this.id,
@@ -158,6 +245,8 @@ class AssetRef {
     required this.relativePath,
     this.sha256,
     this.sizeBytes,
+    this.name,
+    this.media,
   });
 
   final String id;
@@ -170,19 +259,28 @@ class AssetRef {
   final String? sha256;
   final int? sizeBytes;
 
+  /// Original file name shown to the user (the copy on disk is named by id).
+  final String? name;
+  final MediaInfo? media;
+
+  /// Name for the UI: original name, else the stored file name.
+  String get displayName => name ?? relativePath.split('/').last;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'kind': kind.name,
         'relativePath': relativePath,
         if (sha256 != null) 'sha256': sha256,
         if (sizeBytes != null) 'sizeBytes': sizeBytes,
+        if (name != null) 'name': name,
+        if (media != null) 'media': media!.toJson(),
       };
 
   factory AssetRef.fromJson(Map<String, dynamic> m) {
     final id = _req<String>(m, 'id');
     _checkId(id, 'asset');
     final rel = _req<String>(m, 'relativePath');
-    if (rel.startsWith('/') || rel.split('/').contains('..')) {
+    if (!isSafeRelativePath(rel)) {
       throw const FormatException('Asset path must be relative and inside');
     }
     return AssetRef(
@@ -190,7 +288,11 @@ class AssetRef {
       kind: AssetKind.values.byName(_req<String>(m, 'kind')),
       relativePath: rel,
       sha256: _opt<String?>(m, 'sha256', null),
-      sizeBytes: _opt<int?>(m, 'sizeBytes', null),
+      sizeBytes: _optInt(m, 'sizeBytes'),
+      name: _opt<String?>(m, 'name', null),
+      media: m['media'] == null
+          ? null
+          : MediaInfo.fromJson(asJsonMap(m['media'], 'media')),
     );
   }
 }
@@ -256,6 +358,26 @@ class Track {
   final bool hidden;
   final bool muted;
   final List<Clip> clips;
+
+  /// End of the last clip on this track, in microseconds.
+  int get endUs => clips.fold(0, (e, c) => c.endUs > e ? c.endUs : e);
+
+  Track copyWith({
+    String? name,
+    bool? locked,
+    bool? hidden,
+    bool? muted,
+    List<Clip>? clips,
+  }) =>
+      Track(
+        id: id,
+        kind: kind,
+        name: name ?? this.name,
+        locked: locked ?? this.locked,
+        hidden: hidden ?? this.hidden,
+        muted: muted ?? this.muted,
+        clips: clips ?? this.clips,
+      );
 
   Map<String, dynamic> toJson() => {
         'id': id,

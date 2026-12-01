@@ -9,9 +9,11 @@ import 'package:project_format/project_format.dart';
 import '../core/rust_core.dart';
 import '../data/app_database.dart';
 import '../data/project_index_repository.dart';
+import '../domain/media_import_service.dart';
 import '../domain/project_service.dart';
 import '../domain/update_service.dart';
 import '../l10n/strings.dart';
+import '../platform/media_bridge.dart';
 
 /// Holds the selected UI language and persists it.
 class LanguageController extends ChangeNotifier {
@@ -43,6 +45,7 @@ class AppServices {
     required this.language,
     required this.updates,
     required this.autoUpdateCheck,
+    required this.media,
   });
 
   final Directory rootDir;
@@ -51,6 +54,7 @@ class AppServices {
   final ProjectService projects;
   final LanguageController language;
   final UpdateService updates;
+  final MediaImportService media;
 
   /// Whether the app checks GitHub Releases for updates on start.
   final ValueNotifier<bool> autoUpdateCheck;
@@ -91,6 +95,14 @@ class AppServices {
       unawaited(updates.check());
     }
 
+    final media = MediaImportService(
+      bridge: Platform.isAndroid
+          ? AndroidMediaBridge()
+          : const UnsupportedMediaBridge(),
+      projects: projects,
+      core: core,
+    );
+
     return AppServices._(
       rootDir: root,
       database: db,
@@ -99,6 +111,7 @@ class AppServices {
       language: language,
       updates: updates,
       autoUpdateCheck: ValueNotifier<bool>(auto),
+      media: media,
     );
   }
 

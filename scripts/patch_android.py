@@ -5,7 +5,9 @@
 - App label "VROQ STUDIO"
 - INTERNET (update check) + REQUEST_INSTALL_PACKAGES (in-app update) permissions
 - FileProvider limited to cache/updates/
-- MainActivity with the vroq/installer method channel
+- MainActivity with the vroq/installer and vroq/media method channels
+  (every *.kt file in android_overlay/ is copied next to MainActivity)
+- Launcher icon (android_overlay/res/mipmap-*/ic_launcher.png)
 - androidx.core dependency (FileProvider)
 """
 import re
@@ -59,6 +61,15 @@ target = activities[0].with_suffix(".kt")
 if activities[0] != target:
     activities[0].unlink()  # replace a Java activity with ours
 shutil.copy(overlay / "MainActivity.kt", target)
+for kt in sorted(overlay.glob("*.kt")):
+    if kt.name != "MainActivity.kt":
+        shutil.copy(kt, target.parent / kt.name)
+
+res = android / "src" / "main" / "res"
+for icon in sorted((overlay / "res").glob("mipmap-*/ic_launcher.png")):
+    dst = res / icon.parent.name
+    dst.mkdir(parents=True, exist_ok=True)
+    shutil.copy(icon, dst / icon.name)
 
 gradle = next(
     (p for p in (android / "build.gradle.kts", android / "build.gradle") if p.exists()),

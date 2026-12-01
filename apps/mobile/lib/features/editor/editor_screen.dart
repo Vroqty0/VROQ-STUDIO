@@ -1,11 +1,17 @@
+import 'dart:io';
+
 import 'package:design_system/design_system.dart';
-import 'package:flutter/material.dart';
+// Flutter's Clip (clip behaviour) would clash with the timeline Clip.
+import 'package:flutter/material.dart' hide Clip;
 import 'package:project_format/project_format.dart';
 
 import '../../app/services.dart';
 import '../../app/shell.dart';
+import '../../core/format.dart';
+import '../../domain/timeline_ops.dart';
 import '../../l10n/strings.dart';
 import '../common/project_actions.dart';
+import 'media_bin.dart';
 
 class EditorScreen extends StatelessWidget {
   const EditorScreen({super.key});
@@ -64,20 +70,7 @@ class _EditorBodyState extends State<_EditorBody> {
 
   bool get _dirty =>
       _draft.timeline != _saved.timeline ||
-      !_sameTracks(_draft.tracks, _saved.tracks);
-
-  static bool _sameTracks(List<Track> a, List<Track> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i].id != b[i].id ||
-          a[i].locked != b[i].locked ||
-          a[i].hidden != b[i].hidden ||
-          a[i].muted != b[i].muted) {
-        return false;
-      }
-    }
-    return true;
-  }
+      tracksDiffer(_draft.tracks, _saved.tracks);
 
   @override
   void didUpdateWidget(covariant _EditorBody oldWidget) {
@@ -128,6 +121,33 @@ class _EditorBodyState extends State<_EditorBody> {
     }
   }
 
+  /// Import and removal save immediately (files and manifest must agree);
+  /// both also commit pending draft edits.
+  void _adoptSaved(ProjectManifest saved) {
+    setState(() {
+      _saved = saved;
+      _draft = saved;
+    });
+    _refreshHash();
+  }
+
+  void _addToTimeline(AssetRef a) {
+    final s = S.of(context);
+    try {
+      final next = appendClip(_draft, a, clipId: generateId());
+      final kind = trackKindFor(a.kind)!;
+      setState(() => _draft = next);
+      showMessage(context,
+          s.t('media.clipAdded', {'track': s.t('track.${kind.name}')}));
+    } on TimelineOpException catch (e) {
+      showMessage(context, s.t('timeline.err.${e.error.name}'));
+    }
+  }
+
+  void _removeClip(Track t, Clip c) {
+    setState(() => _draft = removeClip(_draft, t.id, c.id));
+  }
+
   void _setAspect(AspectPreset p) {
     final t = _draft.timeline;
     setState(() {
@@ -158,6 +178,25 @@ class _EditorBodyState extends State<_EditorBody> {
     });
   }
 
+  AssetRef? _asset(String id) {
+    for (final a in _draft.assets) {
+      if (a.id == id) return a;
+    }
+    return null;
+  }
+
+  /// Thumbnail of the first visual clip, shown in the preview frame.
+  File? _posterFile() {
+    final store = ServicesScope.of(context).projects.store;
+    for (final t in _draft.tracks) {
+      if (t.kind != TrackKind.video || t.hidden || t.clips.isEmpty) continue;
+      final first = t.clips.reduce((a, b) => a.startUs <= b.startUs ? a : b);
+      final f = store.thumbnailFile(_draft.id, first.assetId);
+      if (f.existsSync()) return f;
+    }
+    return null;
+  }
+
   void _updateTrack(int i, Track Function(Track) f) {
     final tracks = [..._draft.tracks];
     tracks[i] = f(tracks[i]);
@@ -173,6 +212,7 @@ class _EditorBodyState extends State<_EditorBody> {
     final duration = core.isAvailable
         ? core.formatTimecode(_draft.durationUs, t.fpsNum, t.fpsDen)
         : '--:--:--:--';
+    final poster = _posterFile();
 
     return Scaffold(
       appBar: AppBar(
@@ -216,10 +256,34 @@ class _EditorBodyState extends State<_EditorBody> {
                     border: Border.all(color: VroqColors.outline),
                   ),
                   alignment: Alignment.center,
-                  child: Text(
-                    '${t.width}×${t.height}\n$duration',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: VroqColors.grey),
+                  child: ClipRect(
+                    child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (poster != null)
+                        Image.file(poster,
+                            fit: BoxFit.cover,
+                            gaplessPlayback: true,
+                            errorBuilder: (_, __, ___) =>
+                                const SizedBox.shrink()),
+                      Align(
+                        alignment: poster == null
+                            ? Alignment.center
+                            : Alignment.bottomCenter,
+                        child: Container(
+                          color: poster == null
+                              ? null
+                              : VroqColors.black.withValues(alpha: 0.6),
+                          padding: const EdgeInsets.all(VroqSpacing.xs),
+                          child: Text(
+                            '${t.width}×${t.height}\n$duration',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: VroqColors.grey),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   ),
                 ),
               ),
@@ -240,11 +304,22 @@ class _EditorBodyState extends State<_EditorBody> {
               ],
             ),
           ),
+          VroqSectionHeader(s.t('editor.media')),
+          MediaBin(
+            draft: _draft,
+            onSaved: _adoptSaved,
+            onAddToTimeline: _addToTimeline,
+          ),
           VroqSectionHeader(s.t('editor.tracks')),
           for (var i = 0; i < _draft.tracks.length; i++)
             _TrackRow(
               track: _draft.tracks[i],
               label: s.t('track.${_draft.tracks[i].kind.name}'),
+              assetName: (id) => _asset(id)?.displayName ?? '?',
+              formatUs: (us) => core.isAvailable
+                  ? core.formatTimecode(us, t.fpsNum, t.fpsDen)
+                  : formatDurationUs(us),
+              onRemoveClip: (c) => _removeClip(_draft.tracks[i], c),
               onLock: () =>
                   _updateTrack(i, (tr) => _withFlags(tr, locked: !tr.locked)),
               onHide: () =>
@@ -315,15 +390,7 @@ class _EditorBodyState extends State<_EditorBody> {
   }
 
   static Track _withFlags(Track t, {bool? locked, bool? hidden, bool? muted}) =>
-      Track(
-        id: t.id,
-        kind: t.kind,
-        name: t.name,
-        locked: locked ?? t.locked,
-        hidden: hidden ?? t.hidden,
-        muted: muted ?? t.muted,
-        clips: t.clips,
-      );
+      t.copyWith(locked: locked, hidden: hidden, muted: muted);
 
   static Widget _kv(String k, String v) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 2),
@@ -342,6 +409,9 @@ class _TrackRow extends StatelessWidget {
   const _TrackRow({
     required this.track,
     required this.label,
+    required this.assetName,
+    required this.formatUs,
+    required this.onRemoveClip,
     required this.onLock,
     required this.onHide,
     required this.onMute,
@@ -349,41 +419,87 @@ class _TrackRow extends StatelessWidget {
 
   final Track track;
   final String label;
+  final String Function(String assetId) assetName;
+  final String Function(int us) formatUs;
+  final void Function(Clip) onRemoveClip;
   final VoidCallback onLock;
   final VoidCallback onHide;
   final VoidCallback onMute;
 
   @override
   Widget build(BuildContext context) {
+    final s = S.of(context);
     final isAudio = track.kind == TrackKind.audio;
+    final clips = [...track.clips]
+      ..sort((a, b) => a.startUs.compareTo(b.startUs));
     return Padding(
       padding: const EdgeInsets.only(bottom: VroqSpacing.sm),
       child: VroqPanel(
         padding: const EdgeInsets.symmetric(
             horizontal: VroqSpacing.md, vertical: VroqSpacing.xs),
-        child: Row(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(isAudio ? Icons.graphic_eq : Icons.videocam_outlined,
-                color: VroqColors.grey, size: 20),
-            const SizedBox(width: VroqSpacing.md),
-            Expanded(child: Text('${track.name} · $label')),
-            IconButton(
-              onPressed: onLock,
-              icon: Icon(track.locked ? Icons.lock : Icons.lock_open,
-                  color: track.locked ? VroqColors.red : VroqColors.grey),
+            Row(
+              children: [
+                Icon(isAudio ? Icons.graphic_eq : Icons.videocam_outlined,
+                    color: VroqColors.grey, size: 20),
+                const SizedBox(width: VroqSpacing.md),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('${track.name} · $label'),
+                      if (clips.isNotEmpty)
+                        Text(
+                          '${s.t('media.clipCount', {'n': '${clips.length}'})} · ${formatUs(track.endUs)}',
+                          style: const TextStyle(
+                              color: VroqColors.grey, fontSize: 12),
+                        ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: onLock,
+                  icon: Icon(track.locked ? Icons.lock : Icons.lock_open,
+                      color: track.locked ? VroqColors.red : VroqColors.grey),
+                ),
+                if (!isAudio)
+                  IconButton(
+                    onPressed: onHide,
+                    icon: Icon(
+                        track.hidden ? Icons.visibility_off : Icons.visibility,
+                        color:
+                            track.hidden ? VroqColors.red : VroqColors.grey),
+                  ),
+                IconButton(
+                  onPressed: onMute,
+                  icon: Icon(track.muted ? Icons.volume_off : Icons.volume_up,
+                      color: track.muted ? VroqColors.red : VroqColors.grey),
+                ),
+              ],
             ),
-            if (!isAudio)
-              IconButton(
-                onPressed: onHide,
-                icon: Icon(
-                    track.hidden ? Icons.visibility_off : Icons.visibility,
-                    color: track.hidden ? VroqColors.red : VroqColors.grey),
+            if (clips.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: VroqSpacing.sm),
+                child: Wrap(
+                  spacing: VroqSpacing.xs,
+                  runSpacing: VroqSpacing.xs,
+                  children: [
+                    for (final c in clips)
+                      InputChip(
+                        label: Text(
+                          '${assetName(c.assetId)} · ${formatUs(c.durationUs)}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        deleteButtonTooltipMessage: s.t('track.removeClip'),
+                        onDeleted:
+                            track.locked ? null : () => onRemoveClip(c),
+                      ),
+                  ],
+                ),
               ),
-            IconButton(
-              onPressed: onMute,
-              icon: Icon(track.muted ? Icons.volume_off : Icons.volume_up,
-                  color: track.muted ? VroqColors.red : VroqColors.grey),
-            ),
           ],
         ),
       ),

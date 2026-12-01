@@ -216,4 +216,130 @@ void main() {
       expect(await store.root.exists(), isFalse);
     });
   });
+
+  group('media metadata', () {
+    Map<String, dynamic> encode(ProjectManifest m) =>
+        jsonDecode(jsonEncode(m.toJson())) as Map<String, dynamic>;
+
+    test('MediaInfo and name survive a round trip', () {
+      final a = AssetRef(
+        id: generateId(),
+        kind: AssetKind.video,
+        relativePath: 'assets/x.mp4',
+        name: 'Tatil videosu.mp4',
+        sizeBytes: 1234,
+        media: const MediaInfo(
+          durationUs: 12500000,
+          width: 1920,
+          height: 1080,
+          rotation: 90,
+          frameRate: 29.97,
+          videoCodec: 'video/avc',
+          audioCodec: 'audio/mp4a-latm',
+          sampleRate: 48000,
+          channels: 2,
+          bitrateBps: 8000000,
+          mimeType: 'video/mp4',
+        ),
+      );
+      final m = ProjectManifest.create(
+        id: generateId(),
+        name: 'M',
+        timeline: shorts,
+        now: DateTime.utc(2026),
+      ).copyWith(assets: [a]);
+      final back = ProjectManifest.fromJson(encode(m)).assets.single;
+      expect(back.name, 'Tatil videosu.mp4');
+      expect(back.displayName, 'Tatil videosu.mp4');
+      final info = back.media!;
+      expect(info.durationUs, 12500000);
+      expect(info.frameRate, closeTo(29.97, 1e-9));
+      expect(info.rotation, 90);
+      expect(info.displayWidth, 1080);
+      expect(info.displayHeight, 1920);
+      expect(info.channels, 2);
+    });
+
+    test('legacy assets without media still load; int frameRate accepted', () {
+      final json = {
+        'id': generateId(),
+        'kind': 'audio',
+        'relativePath': 'assets/a.mp3',
+      };
+      final a = AssetRef.fromJson(json);
+      expect(a.media, isNull);
+      expect(a.displayName, 'a.mp3');
+      final info = MediaInfo.fromJson({'frameRate': 30, 'durationUs': 5});
+      expect(info.frameRate, 30.0);
+    });
+
+    test('invalid metadata is rejected', () {
+      expect(() => MediaInfo.fromJson({'rotation': 45}), throwsFormatException);
+      expect(() => MediaInfo.fromJson({'frameRate': -1}), throwsFormatException);
+      expect(() => MediaInfo.fromJson({'width': -2}), throwsFormatException);
+      for (final bad in [
+        '../x.mp4',
+        'assets/../../x',
+        '/abs.mp4',
+        'assets\\x.mp4',
+        'C:/x.mp4',
+        'assets//x.mp4',
+        '',
+      ]) {
+        expect(
+            () => AssetRef.fromJson({
+                  'id': generateId(),
+                  'kind': 'video',
+                  'relativePath': bad,
+                }),
+            throwsFormatException,
+            reason: bad);
+      }
+    });
+  });
+
+  group('ProjectStore media files', () {
+    test('asset paths are sanitised', () {
+      final id = generateId();
+      expect(ProjectStore.assetRelativePath(id, 'MP4'), 'assets/$id.mp4');
+      expect(ProjectStore.assetRelativePath(id, '.mov'), 'assets/$id.mov');
+      expect(ProjectStore.assetRelativePath(id, '../x'), 'assets/$id.bin');
+      expect(ProjectStore.assetRelativePath(id, ''), 'assets/$id.bin');
+      expect(() => ProjectStore.assetRelativePath('../x', 'mp4'),
+          throwsArgumentError);
+    });
+
+    test('fileIn refuses paths that leave the project', () async {
+      final m = await store.create(name: 'P', timeline: shorts);
+      expect(() => store.fileIn(m.id, '../other/manifest.json'),
+          throwsArgumentError);
+      expect(store.fileIn(m.id, 'assets/a.mp4').path,
+          p.join(store.dirFor(m.id).path, 'assets', 'a.mp4'));
+      expect(() => store.thumbnailFile(m.id, 'nope'), throwsArgumentError);
+    });
+
+    test('deleteAssetFiles removes copy and thumbnail; partials cleaned',
+        () async {
+      final m = await store.create(name: 'P', timeline: shorts);
+      await store.ensureMediaDirs(m.id);
+      final assetId = generateId();
+      final rel = ProjectStore.assetRelativePath(assetId, 'mp4');
+      final a = AssetRef(id: assetId, kind: AssetKind.video, relativePath: rel);
+      await store.assetFile(m.id, a).writeAsBytes([1, 2]);
+      await store.thumbnailFile(m.id, assetId).writeAsBytes([3]);
+      final keep = File(p.join(store.dirFor(m.id).path, 'assets', 'keep.mp4'));
+      await keep.writeAsBytes([4]);
+      final partial = File('${keep.path}${ProjectStore.partialSuffix}');
+      await partial.writeAsBytes([5]);
+
+      await store.deleteAssetFiles(m.id, a);
+      expect(await store.assetFile(m.id, a).exists(), isFalse);
+      expect(await store.thumbnailFile(m.id, assetId).exists(), isFalse);
+      expect(await keep.exists(), isTrue);
+
+      expect(await store.cleanupPartials(m.id), 1);
+      expect(await partial.exists(), isFalse);
+      expect(await keep.exists(), isTrue);
+    });
+  });
 }

@@ -233,6 +233,78 @@ class ProjectStore {
     if (await dir.exists()) await dir.delete(recursive: true);
   }
 
+  // -------------------------------------------------------------------------
+  // Media files inside a project
+  // -------------------------------------------------------------------------
+
+  static const String thumbsDirName = 'thumbs';
+  static const String partialSuffix = '.part';
+  static final RegExp _extPattern = RegExp(r'^[a-z0-9]{1,8}$');
+
+  /// `assets/<assetId>.<ext>`. The extension is lower-cased and replaced by
+  /// `bin` unless it is 1–8 ASCII letters/digits.
+  static String assetRelativePath(String assetId, String extension) {
+    if (!isValidId(assetId)) {
+      throw ArgumentError.value(assetId, 'assetId', 'Invalid asset id');
+    }
+    var ext = extension.toLowerCase();
+    if (ext.startsWith('.')) ext = ext.substring(1);
+    if (!_extPattern.hasMatch(ext)) ext = 'bin';
+    return '$assetsDirName/$assetId.$ext';
+  }
+
+  /// Absolute file for [relativePath] inside project [id]; refuses any path
+  /// that could leave the project folder.
+  File fileIn(String id, String relativePath) {
+    if (!isSafeRelativePath(relativePath)) {
+      throw ArgumentError.value(relativePath, 'relativePath', 'Unsafe path');
+    }
+    return File(p.joinAll([dirFor(id).path, ...relativePath.split('/')]));
+  }
+
+  File assetFile(String projectId, AssetRef asset) =>
+      fileIn(projectId, asset.relativePath);
+
+  Directory thumbnailsDir(String projectId) =>
+      Directory(p.join(dirFor(projectId).path, cacheDirName, thumbsDirName));
+
+  /// Cached JPEG preview for an asset (may not exist; caches are rebuildable).
+  File thumbnailFile(String projectId, String assetId) {
+    if (!isValidId(assetId)) {
+      throw ArgumentError.value(assetId, 'assetId', 'Invalid asset id');
+    }
+    return File(p.join(thumbnailsDir(projectId).path, '$assetId.jpg'));
+  }
+
+  /// Creates `assets/` and `cache/thumbs/` if missing.
+  Future<void> ensureMediaDirs(String projectId) async {
+    await Directory(p.join(dirFor(projectId).path, assetsDirName))
+        .create(recursive: true);
+    await thumbnailsDir(projectId).create(recursive: true);
+  }
+
+  /// Removes an asset's copy and thumbnail. Only files inside the project
+  /// folder can be addressed, so external media is never touched.
+  Future<void> deleteAssetFiles(String projectId, AssetRef asset) async {
+    await _deleteQuietly(assetFile(projectId, asset));
+    await _deleteQuietly(fileIn(projectId, '${asset.relativePath}$partialSuffix'));
+    await _deleteQuietly(thumbnailFile(projectId, asset.id));
+  }
+
+  /// Deletes `*.part` files left in `assets/` by an interrupted import.
+  Future<int> cleanupPartials(String projectId) async {
+    final dir = Directory(p.join(dirFor(projectId).path, assetsDirName));
+    if (!await dir.exists()) return 0;
+    var n = 0;
+    await for (final e in dir.list(followLinks: false)) {
+      if (e is File && e.path.endsWith(partialSuffix)) {
+        await _deleteQuietly(e);
+        n++;
+      }
+    }
+    return n;
+  }
+
   Future<int> sizeOf(String id) => _dirSize(dirFor(id));
 
   Future<int> totalSize() async {

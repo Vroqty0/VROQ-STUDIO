@@ -11,13 +11,25 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 /**
+ * Channels:
+ * - "vroq/installer": in-app updates (below).
+ * - "vroq/media": import, metadata and thumbnails (see MediaBridge).
+ *
  * Hands a downloaded, already SHA-256-verified update APK to the Android
  * package installer. Android itself then checks that the APK is signed with
  * the same key as the installed app and asks the user to confirm.
  */
 class MainActivity : FlutterActivity() {
+    private var media: MediaBridge? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val mediaChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vroq/media")
+        val bridge = MediaBridge(this, mediaChannel)
+        media?.dispose()
+        media = bridge
+        mediaChannel.setMethodCallHandler { call, result -> bridge.handle(call, result) }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vroq/installer")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -42,6 +54,17 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (media?.onActivityResult(requestCode, resultCode, data) == true) return
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onDestroy() {
+        media?.dispose()
+        media = null
+        super.onDestroy()
     }
 
     private fun canInstall(): Boolean =
