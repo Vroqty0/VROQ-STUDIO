@@ -238,6 +238,7 @@ class ProjectStore {
   // -------------------------------------------------------------------------
 
   static const String thumbsDirName = 'thumbs';
+  static const String wavesDirName = 'waves';
   static const String partialSuffix = '.part';
   static final RegExp _extPattern = RegExp(r'^[a-z0-9]{1,8}$');
 
@@ -276,6 +277,16 @@ class ProjectStore {
     return File(p.join(thumbnailsDir(projectId).path, '$assetId.jpg'));
   }
 
+  /// Cached audio peaks for an asset: one unsigned byte per 1/50 s, the
+  /// loudest sample in that slice (0..255). Rebuildable, may not exist.
+  File waveformFile(String projectId, String assetId) {
+    if (!isValidId(assetId)) {
+      throw ArgumentError.value(assetId, 'assetId', 'Invalid asset id');
+    }
+    return File(p.join(dirFor(projectId).path, cacheDirName, wavesDirName,
+        '$assetId.peaks'));
+  }
+
   /// Creates `assets/` and `cache/thumbs/` if missing.
   Future<void> ensureMediaDirs(String projectId) async {
     await Directory(p.join(dirFor(projectId).path, assetsDirName))
@@ -289,6 +300,7 @@ class ProjectStore {
     await _deleteQuietly(assetFile(projectId, asset));
     await _deleteQuietly(fileIn(projectId, '${asset.relativePath}$partialSuffix'));
     await _deleteQuietly(thumbnailFile(projectId, asset.id));
+    await _deleteQuietly(waveformFile(projectId, asset.id));
   }
 
   /// Deletes `*.part` files left in `assets/` by an interrupted import.

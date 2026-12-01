@@ -61,14 +61,123 @@ void main() {
     );
   });
 
-  test('audio-only timeline is refused', () {
+  test('audio-only timeline becomes an M4A of the audio track', () {
     final a = _asset(AssetKind.audio, 'a.m4a');
-    final m = _with(_project(), TrackKind.audio, [_clip(a, 0, 2 * s)], [a]);
+    final m = _with(_project(), TrackKind.audio, [_clip(a, s, 2 * s)], [a]);
+    final r = _export(m);
+    expect(r.audioOnly, isTrue);
+    expect(r.fileName, 'My film.m4a');
+    expect(r.items, [
+      const ExportItem.gap(s),
+      const ExportItem.audio('/data/assets/a.m4a', 0, 2 * s),
+    ]);
+    expect(r.toChannel()['mode'], 'audio');
+    expect(r.items[1].toChannel(), {
+      'kind': 'audio',
+      'durationUs': 2 * s,
+      'path': '/data/assets/a.m4a',
+      'startUs': 0,
+      'endUs': 2 * s,
+    });
+  });
+
+  test('muted audio-only timeline is refused', () {
+    final a = _asset(AssetKind.audio, 'a.m4a');
+    final m = _with(_project(), TrackKind.audio, [_clip(a, 0, 2 * s)], [a],
+        muted: true);
     expect(
       () => _export(m),
       throwsA(isA<ExportUnavailable>()
-          .having((e) => e.reason, 'reason', ExportBlocker.audioOnly)),
+          .having((e) => e.reason, 'reason', ExportBlocker.nothingAudible)),
     );
+  });
+
+  test('other audio tracks are mixed in and cut at the picture end', () {
+    final v = _asset(AssetKind.video, 'v.mp4');
+    final a = _asset(AssetKind.audio, 'music.mp3');
+    final b = _asset(AssetKind.audio, 'voice.m4a');
+    var m = _project().copyWith(assets: [v, a, b]);
+    final music = m.tracks.firstWhere((t) => t.kind == TrackKind.audio);
+    m = m.copyWith(tracks: [
+      for (final t in m.tracks)
+        if (t.kind == TrackKind.video)
+          t.copyWith(clips: [_clip(v, 0, 3 * s)])
+        else
+          t.copyWith(clips: [_clip(a, s, 5 * s, inUs: 2 * s)]),
+      Track(
+          id: generateId(),
+          kind: TrackKind.audio,
+          name: 'Voice',
+          clips: [_clip(b, 0, s)]),
+      Track(
+          id: generateId(),
+          kind: TrackKind.audio,
+          name: 'Muted',
+          muted: true,
+          clips: [_clip(b, 0, s)]),
+      Track(
+          id: generateId(),
+          kind: TrackKind.audio,
+          name: 'After the end',
+          clips: [_clip(b, 4 * s, s)]),
+    ]);
+    final plan = buildPlaybackPlan(m, _path);
+    expect(plan.beds.length, 2); // muted and out-of-range tracks dropped
+    expect(plan.beds.first.trackId, music.id);
+    final r = buildExportRequest(m, plan);
+    expect(r.audioOnly, isFalse);
+    expect(r.hasSound, isTrue);
+    expect(r.beds, [
+      [
+        const ExportItem.gap(s),
+        const ExportItem.audio('/data/assets/music.mp3', 2 * s, 2 * s),
+      ],
+      [const ExportItem.audio('/data/assets/voice.m4a', 0, s)],
+    ]);
+    expect((r.toChannel()['beds'] as List).length, 2);
+  });
+
+  test('muted picture track with music still has sound', () {
+    final v = _asset(AssetKind.video, 'v.mp4');
+    final a = _asset(AssetKind.audio, 'music.mp3');
+    var m = _project().copyWith(assets: [v, a]);
+    m = m.copyWith(tracks: [
+      for (final t in m.tracks)
+        t.kind == TrackKind.video
+            ? t.copyWith(clips: [_clip(v, 0, 2 * s)], muted: true)
+            : t.copyWith(clips: [_clip(a, 0, 2 * s)]),
+    ]);
+    final r = _export(m);
+    expect(r.muted, isTrue);
+    expect(r.hasSound, isTrue);
+  });
+
+  test('audio-only export mixes every unmuted audio track', () {
+    final a = _asset(AssetKind.audio, 'a.m4a');
+    final b = _asset(AssetKind.audio, 'b.m4a');
+    var m = _project().copyWith(assets: [a, b]);
+    m = m.copyWith(tracks: [
+      ...m.tracks.map((t) =>
+          t.kind == TrackKind.audio ? t.copyWith(clips: [_clip(a, 0, s)]) : t),
+      Track(
+          id: generateId(),
+          kind: TrackKind.audio,
+          name: 'B',
+          clips: [_clip(b, 2 * s, 3 * s)]),
+    ]);
+    final plan = buildPlaybackPlan(m, _path);
+    // The preview plays until the longest track ends.
+    expect(plan.durationUs, 5 * s);
+    final r = buildExportRequest(m, plan);
+    expect(r.audioOnly, isTrue);
+    expect(r.items, [const ExportItem.audio('/data/assets/a.m4a', 0, s)]);
+    expect(r.beds, [
+      [
+        const ExportItem.gap(2 * s),
+        const ExportItem.audio('/data/assets/b.m4a', 0, 3 * s),
+      ],
+    ]);
+    expect(r.durationUs, 5 * s);
   });
 
   test('hidden video track falls back to audio and is refused', () {
@@ -207,6 +316,7 @@ void main() {
     expect(exportFileName('...hidden'), 'hidden.mp4');
     expect(exportFileName('   '), 'VROQ.mp4');
     expect(exportFileName('x' * 100).length, 64);
+    expect(exportFileName('Song', extension: 'm4a'), 'Song.m4a');
   });
 
   test('project bitrate setting is passed on when set', () {

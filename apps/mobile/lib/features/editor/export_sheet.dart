@@ -5,6 +5,7 @@ import 'package:project_format/project_format.dart';
 
 import '../../app/services.dart';
 import '../../core/format.dart';
+import '../../data/export_history_repository.dart';
 import '../../domain/export_plan.dart';
 import '../../domain/playback_plan.dart';
 import '../../l10n/strings.dart';
@@ -49,11 +50,33 @@ Future<void> showExportFlow(
   } catch (_) {}
   if (!context.mounted) return;
 
+  final history = ServicesScope.of(context).exportHistory;
   final outcome = await showDialog<Object>(
     context: context,
     barrierDismissible: false,
     builder: (_) => _ProgressDialog(exporter: exporter, request: request),
   );
+  if (outcome != null) {
+    try {
+      await history.record(
+        projectId: draft.id,
+        fileName: switch (outcome) {
+          ExportedFile f => f.path.split('/').last,
+          _ => request.fileName,
+        },
+        preset: request.audioOnly
+            ? 'm4a'
+            : 'mp4 ${request.width}x${request.height}',
+        status: switch (outcome) {
+          ExportedFile _ => ExportStatus.done,
+          PlatformException(code: 'cancelled') => ExportStatus.cancelled,
+          _ => ExportStatus.failed,
+        },
+      );
+    } catch (_) {
+      // The log is a convenience; never let it break the export flow.
+    }
+  }
   if (!context.mounted) return;
 
   switch (outcome) {
@@ -109,11 +132,13 @@ class _OptionsSheetState extends State<_OptionsSheet> {
   Widget build(BuildContext context) {
     final s = S.of(context);
     final r = _choice;
+    const note = TextStyle(color: VroqColors.grey, fontSize: 12);
     Widget chip(ExportRequest req, String label) => ChoiceChip(
           label: Text('$label · ${req.width}×${req.height}'),
           selected: identical(_choice, req),
           onSelected: (_) => setState(() => _choice = req),
         );
+    final tracksHeard = (r.audioOnly || !r.muted ? 1 : 0) + r.beds.length;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -125,40 +150,50 @@ class _OptionsSheetState extends State<_OptionsSheet> {
             Text(s.t('export.title'),
                 style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: VroqSpacing.md),
-            Text(s.t('export.size'),
-                style: const TextStyle(color: VroqColors.textSecondary)),
-            const SizedBox(height: VroqSpacing.sm),
-            Wrap(
-              spacing: VroqSpacing.sm,
-              runSpacing: VroqSpacing.sm,
-              children: [
-                chip(widget.full, s.t('export.full')),
-                if (!_sameSize) chip(widget.hd, '720p'),
-              ],
-            ),
-            const SizedBox(height: VroqSpacing.md),
+            if (!r.audioOnly) ...[
+              Text(s.t('export.size'),
+                  style: const TextStyle(color: VroqColors.textSecondary)),
+              const SizedBox(height: VroqSpacing.sm),
+              Wrap(
+                spacing: VroqSpacing.sm,
+                runSpacing: VroqSpacing.sm,
+                children: [
+                  chip(widget.full, s.t('export.full')),
+                  if (!_sameSize) chip(widget.hd, '720p'),
+                ],
+              ),
+              const SizedBox(height: VroqSpacing.md),
+            ],
             Text(
-              s.t('export.summary', {
-                'd': formatDurationUs(r.durationUs),
-                'fps': '${r.fps}',
-                'name': r.fileName,
-              }),
+              r.audioOnly
+                  ? s.t('export.summaryAudio', {
+                      'd': formatDurationUs(r.durationUs),
+                      'name': r.fileName,
+                    })
+                  : s.t('export.summary', {
+                      'd': formatDurationUs(r.durationUs),
+                      'fps': '${r.fps}',
+                      'name': r.fileName,
+                    }),
               style: const TextStyle(color: VroqColors.textSecondary),
             ),
-            if (r.muted) ...[
-              const SizedBox(height: VroqSpacing.xs),
-              Text(s.t('export.mutedNote'),
-                  style: const TextStyle(color: VroqColors.grey, fontSize: 12)),
-            ],
             const SizedBox(height: VroqSpacing.xs),
-            Text(s.t('export.oneTrack'),
-                style: const TextStyle(color: VroqColors.grey, fontSize: 12)),
+            if (r.audioOnly)
+              Text(s.t('export.audioOnly'), style: note)
+            else
+              Text(s.t('export.picture'), style: note),
+            if (r.hasSound)
+              Text(s.t('export.sound', {'n': '$tracksHeard'}), style: note)
+            else
+              Text(s.t('export.mutedNote'), style: note),
             const SizedBox(height: VroqSpacing.lg),
             SizedBox(
               width: double.infinity,
               child: FilledButton.icon(
                 onPressed: () => Navigator.pop(context, _choice),
-                icon: const Icon(Icons.movie_creation_outlined),
+                icon: Icon(r.audioOnly
+                    ? Icons.audiotrack_outlined
+                    : Icons.movie_creation_outlined),
                 label: Text(s.t('export.start')),
               ),
             ),

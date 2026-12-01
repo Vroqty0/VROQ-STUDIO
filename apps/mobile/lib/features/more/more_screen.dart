@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/strings.dart';
 import '../common/phase_placeholder.dart';
+import '../history/export_history_screen.dart';
 import '../settings/settings_screen.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -76,6 +77,8 @@ class MoreScreen extends StatelessWidget {
               ],
             ),
           ),
+          item(Icons.history, s.t('more.history'), null,
+              const ExportHistoryScreen()),
           item(Icons.settings_outlined, s.t('more.settings'), null,
               const SettingsScreen()),
         ],

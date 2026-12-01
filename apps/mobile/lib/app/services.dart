@@ -8,6 +8,7 @@ import 'package:project_format/project_format.dart';
 
 import '../core/rust_core.dart';
 import '../data/app_database.dart';
+import '../data/export_history_repository.dart';
 import '../data/project_index_repository.dart';
 import '../domain/media_import_service.dart';
 import '../domain/project_service.dart';
@@ -16,6 +17,7 @@ import '../l10n/strings.dart';
 import '../platform/export_bridge.dart';
 import '../platform/media_bridge.dart';
 import '../platform/player_bridge.dart';
+import '../platform/tools_bridge.dart';
 
 /// Holds the selected UI language and persists it.
 class LanguageController extends ChangeNotifier {
@@ -50,6 +52,8 @@ class AppServices {
     required this.media,
     required this.player,
     required this.exporter,
+    required this.exportHistory,
+    required this.tools,
   });
 
   final Directory rootDir;
@@ -65,6 +69,12 @@ class AppServices {
 
   /// Native MP4 exporter ("vroq/export"); unsupported off Android.
   final ExportBridge exporter;
+
+  /// Log of exports and media-tool runs (`export_history` table).
+  final ExportHistoryRepository exportHistory;
+
+  /// Native media tools ("vroq/tools"); unsupported off Android.
+  final ToolsBridge tools;
 
   /// Whether the app checks GitHub Releases for updates on start.
   final ValueNotifier<bool> autoUpdateCheck;
@@ -128,6 +138,10 @@ class AppServices {
       exporter: Platform.isAndroid
           ? AndroidExportBridge()
           : const UnsupportedExportBridge(),
+      exportHistory: ExportHistoryRepository(db.db),
+      tools: Platform.isAndroid
+          ? AndroidToolsBridge()
+          : const UnsupportedToolsBridge(),
     );
   }
 

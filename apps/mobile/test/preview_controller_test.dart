@@ -11,6 +11,7 @@ class _FakePlayer implements NativePlayer {
   final ctrl = StreamController<NativePlayerState>.broadcast();
   (int, int)? lastSeek;
   double volume = 1;
+  final beds = <List<List<Map<String, Object?>>>>[];
 
   @override
   int get textureId => 7;
@@ -40,6 +41,11 @@ class _FakePlayer implements NativePlayer {
   Future<void> setVolume(double v) async {
     volume = v;
   }
+  @override
+  Future<void> setBeds(List<List<Map<String, Object?>>> b) async {
+    beds.add(b);
+  }
+
   @override
   Future<void> dispose() async => calls.add('dispose');
 }
@@ -103,6 +109,37 @@ void main() {
     c.dispose();
     await Future<void>.delayed(Duration.zero);
     expect(p.calls.last, 'dispose');
+  });
+
+  test('audio beds are sent on load and when they change', () async {
+    final bridge = _FakeBridge();
+    final c = PreviewController(bridge);
+    await c.setPlan(_plan());
+    await c.ensureStarted();
+    final p = bridge.player;
+    expect(p.beds.single, isEmpty);
+
+    const bed = AudioBed(trackId: 't', segments: [
+      PlaybackSegment(
+          kind: SegmentKind.gap, timelineStartUs: 0, durationUs: 1000000),
+      PlaybackSegment(
+          kind: SegmentKind.audio,
+          timelineStartUs: 1000000,
+          durationUs: 2000000,
+          path: '/m.mp3',
+          sourceInUs: 500000,
+          assetId: 'm'),
+    ]);
+    final withBed = PlaybackPlan(segments: _plan().segments, beds: const [bed]);
+    await c.setPlan(withBed);
+    expect(p.playlists.length, 1); // main playlist untouched
+    expect(p.beds.length, 2);
+    expect(p.beds.last.single[1],
+        {'path': '/m.mp3', 'startUs': 500000, 'endUs': 2500000, 'durationUs': 2000000});
+
+    await c.setPlan(withBed); // same beds: nothing sent
+    expect(p.beds.length, 2);
+    c.dispose();
   });
 
   test('native updates are ignored while scrubbing', () async {

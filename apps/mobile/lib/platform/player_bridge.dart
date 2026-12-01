@@ -63,6 +63,11 @@ abstract class NativePlayer {
   Future<void> pause();
   Future<void> seek(int index, int positionUs, {bool fast = false});
   Future<void> setVolume(double volume);
+
+  /// Extra audio tracks played in sync with the playlist. Each bed is a
+  /// gap-free list of segments from timeline 0 (same map shape as the
+  /// playlist items). An empty list removes them.
+  Future<void> setBeds(List<List<Map<String, Object?>>> beds);
   Future<void> dispose();
 }
 
@@ -142,6 +147,10 @@ class _AndroidPlayer implements NativePlayer {
   @override
   Future<void> setVolume(double volume) =>
       _call('setVolume', {'volume': volume});
+
+  @override
+  Future<void> setBeds(List<List<Map<String, Object?>>> beds) =>
+      _call('setBeds', {'beds': beds});
 
   @override
   Future<void> dispose() async {

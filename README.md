@@ -3,7 +3,7 @@
 Yerel öncelikli (local-first), çapraz platform video düzenleme ve içerik üretim uygulaması.
 Flutter (arayüz) + Rust (performans çekirdeği) + SQLite (yerel indeks). Hesap, bulut ve gömülü yapay zekâ modeli yok.
 
-**Durum:** Phase 1 (Temel) — Android uygulaması önceliklidir. Ayrıntı: [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
+**Durum:** Phase 2 (Medya) kod olarak tamam, cihaz testi bekliyor — Android uygulaması önceliklidir. Ayrıntı: [DEVELOPMENT_STATUS.md](DEVELOPMENT_STATUS.md)
 
 ## Telefonda çalıştırma — en kısa yol
 

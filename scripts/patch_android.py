@@ -11,6 +11,8 @@
 - androidx.core dependency (FileProvider)
 - Media3 ExoPlayer dependency (timeline preview, PlayerBridge.kt)
 - Media3 Transformer + Effect dependencies (MP4 export, ExportBridge.kt)
+- ExportService (foreground service while exports/tools run) and the
+  notification + foreground-service permissions it needs
 """
 import re
 import shutil
@@ -28,6 +30,10 @@ text = re.sub(r'android:label="[^"]*"', 'android:label="VROQ STUDIO"', text, cou
 perms = [
     "android.permission.INTERNET",
     "android.permission.REQUEST_INSTALL_PACKAGES",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_DATA_SYNC",
+    "android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING",
+    "android.permission.POST_NOTIFICATIONS",
 ]
 for perm in perms:
     if perm not in text:
@@ -50,6 +56,14 @@ if "vroq_update_paths" not in text:
         </provider>
     </application>"""
     text = text.replace("</application>", provider, 1)
+if "ExportService" not in text:
+    service = """
+        <service
+            android:name=".ExportService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
+    </application>"""
+    text = text.replace("</application>", service, 1)
 manifest.write_text(text, encoding="utf-8")
 
 xml_dir = android / "src" / "main" / "res" / "xml"

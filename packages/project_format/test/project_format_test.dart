@@ -316,6 +316,7 @@ void main() {
       expect(store.fileIn(m.id, 'assets/a.mp4').path,
           p.join(store.dirFor(m.id).path, 'assets', 'a.mp4'));
       expect(() => store.thumbnailFile(m.id, 'nope'), throwsArgumentError);
+      expect(() => store.waveformFile(m.id, 'nope'), throwsArgumentError);
     });
 
     test('deleteAssetFiles removes copy and thumbnail; partials cleaned',
@@ -327,6 +328,9 @@ void main() {
       final a = AssetRef(id: assetId, kind: AssetKind.video, relativePath: rel);
       await store.assetFile(m.id, a).writeAsBytes([1, 2]);
       await store.thumbnailFile(m.id, assetId).writeAsBytes([3]);
+      final wave = store.waveformFile(m.id, assetId);
+      await wave.parent.create(recursive: true);
+      await wave.writeAsBytes([9, 9]);
       final keep = File(p.join(store.dirFor(m.id).path, 'assets', 'keep.mp4'));
       await keep.writeAsBytes([4]);
       final partial = File('${keep.path}${ProjectStore.partialSuffix}');
@@ -335,6 +339,7 @@ void main() {
       await store.deleteAssetFiles(m.id, a);
       expect(await store.assetFile(m.id, a).exists(), isFalse);
       expect(await store.thumbnailFile(m.id, assetId).exists(), isFalse);
+      expect(await wave.exists(), isFalse);
       expect(await keep.exists(), isTrue);
 
       expect(await store.cleanupPartials(m.id), 1);

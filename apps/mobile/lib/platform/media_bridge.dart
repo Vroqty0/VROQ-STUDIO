@@ -90,8 +90,16 @@ abstract class MediaBridge {
     ProgressCallback? onProgress,
   });
 
+  /// Decodes the sound of [path] and writes its peaks to [destPath] (one
+  /// byte per 1/50 s, 0..255). Returns the number of peaks; 0 when the file
+  /// has no audio. Throws [PlatformException] (`unsupported`, `missing`).
+  Future<int> waveform({required String path, required String destPath});
+
   bool get isSupported;
 }
+
+/// Peaks per second in waveform files.
+const int waveformPeaksPerSecond = 50;
 
 class AndroidMediaBridge implements MediaBridge {
   AndroidMediaBridge() {
@@ -145,6 +153,14 @@ class AndroidMediaBridge implements MediaBridge {
       _listeners.remove(token);
     }
   }
+
+  @override
+  Future<int> waveform({required String path, required String destPath}) async {
+    final r = await _channel.invokeMapMethod<Object?, Object?>(
+        'waveform', {'path': path, 'dest': destPath});
+    final n = r?['count'];
+    return n is int ? n : 0;
+  }
 }
 
 /// Used where no native media layer exists yet (desktop, tests).
@@ -165,4 +181,8 @@ class UnsupportedMediaBridge implements MediaBridge {
     ProgressCallback? onProgress,
   }) =>
       throw UnsupportedError('Media import is not available on this platform');
+
+  @override
+  Future<int> waveform({required String path, required String destPath}) =>
+      throw UnsupportedError('Waveforms are not available on this platform');
 }

@@ -80,8 +80,13 @@ class PreviewController extends ChangeNotifier {
     if (_positionUs > plan.durationUs) _positionUs = plan.durationUs;
     if (!old.sameSegments(plan)) {
       await _load(plan, _positionUs);
-    } else if (old.muted != plan.muted) {
-      await _player?.setVolume(plan.muted ? 0 : 1);
+    } else {
+      if (old.muted != plan.muted) {
+        await _player?.setVolume(plan.muted ? 0 : 1);
+      }
+      if (!old.sameBeds(plan)) {
+        await _player?.setBeds([for (final b in plan.beds) b.toChannel()]);
+      }
     }
     if (!_disposed) notifyListeners();
   }
@@ -99,6 +104,7 @@ class PreviewController extends ChangeNotifier {
       positionUs: at.offsetUs,
     );
     await p.setVolume(plan.muted ? 0 : 1);
+    await p.setBeds([for (final b in plan.beds) b.toChannel()]);
   }
 
   void _onState(NativePlayerState s) {
