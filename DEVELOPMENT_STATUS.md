@@ -38,13 +38,13 @@ Geliştirme ortamında Flutter/Dart SDK yoktu; bu kod **derlenmedi ve testleri �
 | Hedef | Durum |
 |---|---|
 | Rust (x86_64 Linux) | ✅ derlendi, test edildi |
-| Rust (Android arm64/armv7/x86_64) | ⏳ CI'da `cargo-ndk` ile |
-| Flutter Android APK | ⏳ CI'da; burada SDK yok |
+| Rust (Android arm64/armv7/x86_64) | ✅ CI'da `cargo-ndk` ile derlendi |
+| Flutter Android APK | ✅ CI'da derlendi (run 46691366692, ~24 MB); `flutter analyze` + `flutter test` geçti. Release imzası bekliyor (secret parolası yanlış) |
 | Windows | ❌ başlanmadı |
 
 ## Test sonuçları
 - Rust: 6 birim + 4 FFI testi geçti (gerçekten çalıştırıldı).
-- Dart: yazıldı, çalıştırılmadı.
+- Dart: CI'da çalıştırıldı ve geçti (project_format + app testleri).
 
 ## Engeller
 - Bu oturumda Flutter SDK ve Android SDK kurulamıyor (ağ kapalı) → APK burada üretilemez.
