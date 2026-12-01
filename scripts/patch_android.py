@@ -10,6 +10,7 @@
 - Launcher icon (android_overlay/res/mipmap-*/ic_launcher.png)
 - androidx.core dependency (FileProvider)
 - Media3 ExoPlayer dependency (timeline preview, PlayerBridge.kt)
+- Media3 Transformer + Effect dependencies (MP4 export, ExportBridge.kt)
 """
 import re
 import shutil
@@ -88,6 +89,14 @@ if marker not in g:
     g += (
         f'\n{marker}\ndependencies {{\n'
         '    implementation("androidx.media3:media3-exoplayer:1.4.1")\n'
+        '}\n'
+    )
+marker = "// vroq: media3-transformer"
+if marker not in g:
+    g += (
+        f'\n{marker}\ndependencies {{\n'
+        '    implementation("androidx.media3:media3-transformer:1.4.1")\n'
+        '    implementation("androidx.media3:media3-effect:1.4.1")\n'
         '}\n'
     )
 gradle.write_text(g, encoding="utf-8")

@@ -3,8 +3,18 @@
 _Son güncelleme: 2026-12-01_
 
 ## Mevcut faz
-**PHASE 2 — MEDYA (devam ediyor, Android öncelikli).** Son dilim: 2c (zaman çizelgesi düzenleme).
+**PHASE 2 — MEDYA (devam ediyor, Android öncelikli).** Son dilim: 2d (MP4 dışa aktarma).
 Phase 1 kabul kriteri cihazda doğrulandı (kullanıcı: oluştur → kaydet → kapat → yeniden aç → sil çalıştı, sürüm 0.1.3).
+
+## Phase 2d — MP4 dışa aktarma (CI'da derlendi + testler geçti, cihazda doğrulama bekliyor)
+- **Kodlayıcı:** Media3 Transformer 1.4.1 + Media3 Effect (Apache-2.0), donanım MediaCodec; H.264 + AAC, MP4. FFmpeg gerekmez. Kanal `vroq/export` (`ExportBridge.kt`).
+- **Ne aktarılır:** önizlemenin oynattığı kanal (ilk görünür video kanalı), aynı kesimlerle — taslak kaydedilmemiş olsa bile ekranda görülen. `export_plan.dart` (saf Dart, testli) `PlaybackPlan`'ı diziye çevirir: video parçaları kaynak aralığıyla, fotoğraflar ve boşluklar süreyle. Eksik dosya = siyah boşluk; sondaki boşluklar atılır; 1 ms'den kısa parçalar sonraki boşluğa katılır.
+- **Fotoğraflar:** yerelde çözülür (EXIF döndürmesi uygulanır, en fazla çıktının 2 katına küçültülür) ve JPEG olarak verilir; boşluklar tek bir siyah PNG. Her öğe çıktı boyutuna sığdırılır (siyah bant). Sessiz öğelere sessizlik eklenir (`experimentalSetForceAudioTrack`); susturulmuş kanal sessiz dosya verir.
+- **Ayarlar:** Tam (zaman çizelgesi boyutu, ör. 1080×1920) ya da 720p (kısa kenar 720); kare hızı zaman çizelgesinden (tam sayıya yuvarlanır); bit hızı projenin `exportSettings.videoBitrateKbps` değeri, yoksa ~0,1 bit/piksel/kare (0,5–50 Mb/sn).
+- **Akış:** Editör üst çubuğunda Dışa aktar → boyut seç → ilerleme (%), İptal → bitti: **Cihaza kaydet** (sistem "Farklı kaydet" ekranı, izin gerekmez) ya da **Paylaş** (FileProvider, yalnızca `cache/exports/`). Dışa aktarma sürerken ekran açık kalır. Önceki dışa aktarma dosyası bir sonrakinde silinir.
+- **Hatalar:** `no_space`, `missing`, `unsupported`, `busy`, `export` (Media3 hata adı), `cancelled` → TR/EN mesajlar.
+- **Testler:** `export_plan_test` (12 test: boş/yalnızca ses/gizli kanal reddi, sıra ve kaynak aralığı, çakışma, eksik dosya, kısa parça, susturma, çift sayılı boyut, 720p, kare hızı, dosya adı, bit hızı ayarı). CI run 46722875025: analyze temiz (yalnızca eski info'lar), 44 uygulama testi geçti, APK derlendi.
+- **Sınırlar:** tek kanal (çok katmanlı birleştirme yok); yalnızca ses kanalı dışa aktarılamaz; parça sınırları milisaniyeye yuvarlanır.
 
 ## Phase 2c — dokunmatik zaman çizelgesi ve klip düzenleme (CI'da derlendi + testler geçti, cihazda doğrulama bekliyor)
 - **Zaman çizelgesi (`timeline_view.dart`):** oynatma çizgisi ortada sabit, kanallar altından kayar. Tek parmak = gezinme (önizlemeyi duraklatır, hızlı arama), iki parmak = yakınlaştırma (6–800 px/sn). Cetvel, video kliplerinde küçük resim şeridi, ses klipleri yeşil; gizli/susturulmuş kanallar soluk. Uzun klipler yalnızca görünen kısmı kadar çizilir.
@@ -37,11 +47,14 @@ Phase 1 kabul kriteri cihazda doğrulandı (kullanıcı: oluştur → kaydet →
 Rust çekirdeği (zaman matematiği, zaman kodu, SHA-256, C ABI), `.vroq` proje formatı (atomik kayıt, `.bak` kurtarma, göç altyapısı), SQLite indeks, 5 sekmeli mobil kabuk, TR/EN, uygulama içi güncelleme (GitHub Releases + SHA-256 + aynı imza), imzalı CI yayını.
 
 ## Bekleyen
+- Yalnızca ses dışa aktarma (M4A) ve çok kanallı dışa aktarma (ses kanalı karışımı, katmanlar).
 - Phase 2b devamı: FFmpeg LGPL derlemesi (CI), Medya Araçları ekranı (sıkıştır, kırp, birleştir, GIF, meta veri görüntüleyici).
 - Windows masaüstü (`apps/desktop`) — mobil öncelikli.
 
 ## Bilinen hatalar / riskler
-- Phase 2a, 2b ve 2c cihazda henüz denenmedi (Kotlin köprüleri ve dokunmatik hareketler yalnızca CI'da derlendi).
+- Phase 2a, 2b, 2c ve 2d cihazda henüz denenmedi (Kotlin köprüleri ve dokunmatik hareketler yalnızca CI'da derlendi).
+- Dışa aktarma: aynı dizide video + fotoğraf karışımı Media3 1.4.1'de cihaza/kodlayıcıya göre sorun çıkarabilir; cihazda ilk denenecek şey bu. Sorun olursa Media3 1.5+'a geçiş ya da fotoğrafları önceden kısa videoya çevirme seçenek.
+- Dışa aktarma uygulama ön plandayken çalışır; uzun işlerde uygulama arka plana alınırsa Android süreci durdurabilir (ön plan servisi sonraki adım).
 - Kırpma sırasında klibin orijinal aralığı dışına uzatılan kısım, parmak kalkana kadar önizlemede görünmez.
 - Zaman çizelgesinde savurma (fling) ataleti ve kanallar arası klip sürükleme yok.
 - Önizlemede bir videodan sonraki videonun ilk karesi çizilene kadar kısa süre önceki kare görünebilir.
@@ -54,19 +67,19 @@ Rust çekirdeği (zaman matematiği, zaman kodu, SHA-256, C ABI), `.vroq` proje 
 | Hedef | Durum |
 |---|---|
 | Rust (x86_64 Linux, Android arm64/armv7/x86_64) | ✅ |
-| Flutter Android APK | ✅ CI run 46709476693 (dal `phase2c-timeline-edit`): analyze temiz (yalnızca info), 32 uygulama testi geçti |
+| Flutter Android APK | ✅ CI run 46722875025 (dal `phase2d-export`): analyze temiz (yalnızca info), 44 uygulama testi geçti |
 | Windows | ❌ başlanmadı |
 
 ## Test sonuçları
 - Rust: 6 birim + 4 FFI testi.
 - project_format: + MediaInfo gidiş-dönüş, eski asset'ler, geçersiz meta veri/yol, asset dosya yardımcıları, `.part` temizliği.
-- Uygulama: + `clip_edit_test` (kırpma, bölme, taşıma, geri al), `timeline_ops` (uzantı seçimi, ardışık yerleştirme, kilitli kanal, ripple silme, asset kaldırma sonrası geçerli manifest), `ProbedMedia` ayrıştırma, süre biçimi.
+- Uygulama: + `export_plan_test` (dışa aktarma dizisi, boyut, kare hızı, dosya adı), `clip_edit_test` (kırpma, bölme, taşıma, geri al), `timeline_ops` (uzantı seçimi, ardışık yerleştirme, kilitli kanal, ripple silme, asset kaldırma sonrası geçerli manifest), `ProbedMedia` ayrıştırma, süre biçimi.
 
 ## Engeller
 - Bu oturumda Flutter/Dart/Android SDK yok (ağ kısıtlı) → derleme ve testler CI'da.
 
 ## Sonraki görevler
-1. Cihazda dene: içe aktar → zaman çizelgesine ekle → gezin/yakınlaştır → klip seç → iki uçtan kırp → Böl → taşı → sil → geri al/yinele → kaydet/kapat/aç. Dikey telefon videosu, fotoğraf uzatma, arka plana alma.
-2. FFmpeg LGPL derleme betiği + CI önbelleği.
-3. Dışa aktarma (MediaCodec, tek kanal) — zaman çizelgesinden MP4.
+1. Cihazda dene: içe aktar → zaman çizelgesine ekle → kırp/böl/taşı → **Dışa aktar (Tam ve 720p)** → Cihaza kaydet / Paylaş → dosyayı galeride oynat. Video + fotoğraf + boşluk karışık bir zaman çizelgesi, dikey telefon videosu, susturulmuş kanal, İptal.
+2. Dışa aktarma için ön plan servisi (arka planda devam + bildirimde ilerleme).
+3. FFmpeg LGPL derleme betiği + CI önbelleği.
 4. Zaman çizelgesi: fling ataleti, klibi sürükleyerek taşıma, kenarlara/oynatma çizgisine mıknatıs.

@@ -13,6 +13,7 @@ import '../domain/media_import_service.dart';
 import '../domain/project_service.dart';
 import '../domain/update_service.dart';
 import '../l10n/strings.dart';
+import '../platform/export_bridge.dart';
 import '../platform/media_bridge.dart';
 import '../platform/player_bridge.dart';
 
@@ -48,6 +49,7 @@ class AppServices {
     required this.autoUpdateCheck,
     required this.media,
     required this.player,
+    required this.exporter,
   });
 
   final Directory rootDir;
@@ -60,6 +62,9 @@ class AppServices {
 
   /// Native preview player ("vroq/player"); unsupported off Android.
   final PlayerBridge player;
+
+  /// Native MP4 exporter ("vroq/export"); unsupported off Android.
+  final ExportBridge exporter;
 
   /// Whether the app checks GitHub Releases for updates on start.
   final ValueNotifier<bool> autoUpdateCheck;
@@ -120,6 +125,9 @@ class AppServices {
       player: Platform.isAndroid
           ? AndroidPlayerBridge()
           : const UnsupportedPlayerBridge(),
+      exporter: Platform.isAndroid
+          ? AndroidExportBridge()
+          : const UnsupportedExportBridge(),
     );
   }
 

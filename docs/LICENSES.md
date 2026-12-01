@@ -7,7 +7,7 @@
 | sqflite, path_provider, path, ffi | BSD-3-Clause / BSD-2 |
 | SQLite | Public domain |
 | Rust std | MIT / Apache-2.0 |
-| AndroidX (core), Media3 ExoPlayer | Apache-2.0 |
+| AndroidX (core), Media3 ExoPlayer, Transformer, Effect | Apache-2.0 |
 
 ## FFmpeg kararı (2026-12-01): LGPL + MediaCodec
 - FFmpeg **LGPL-2.1+** yapılandırmasıyla derlenecek (`--disable-gpl --disable-nonfree`), Android'de ayrı `.so` olarak **dinamik** bağlanacak; kaynak/derleme betiği depoda tutulacak.
