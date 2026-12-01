@@ -287,7 +287,7 @@ class S {
       'editor.saved': 'Kaydedildi',
       'editor.close': 'Projeyi kapat',
       'editor.phase':
-          'Zaman çizelgesini sürükleyerek gez, iki parmakla yakınlaştır. Klibe dokunup seç, kırmızı tutamaçlarla kırp, Böl ile oynatma çizgisinden kes. Önizleme tek kanal oynatır (ilk görünür video kanalı, yoksa ses); sağ üstteki Dışa aktar bu kanalı MP4'e yazar.',
+          'Zaman çizelgesini sürükleyerek gez, iki parmakla yakınlaştır. Klibe dokunup seç, kırmızı tutamaçlarla kırp, Böl ile oynatma çizgisinden kes. Önizleme tek kanal oynatır (ilk görünür video kanalı, yoksa ses); sağ üstteki Dışa aktar bu kanalı MP4 olarak yazar.',
       'preview.play': 'Oynat',
       'preview.pause': 'Duraklat',
       'preview.error': 'Önizleme bunu oynatamadı: {e}',
