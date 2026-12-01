@@ -3,54 +3,50 @@
 _Son güncelleme: 2026-12-01_
 
 ## Mevcut faz
-**PHASE 1 — FOUNDATION (devam ediyor, Android öncelikli).**
-Kabul kriteri: "Uygulama açılır; proje oluşturulur, kaydedilir, yeniden açılır ve güvenle silinir." → Kod tamam, **cihazda doğrulama bekliyor**.
+**PHASE 2 — MEDYA (devam ediyor, Android öncelikli).**
+Phase 1 kabul kriteri cihazda doğrulandı (kullanıcı: oluştur → kaydet → kapat → yeniden aç → sil çalıştı, sürüm 0.1.3).
 
-## Tamamlanan (kodu yazıldı + test edildi)
-| Özellik | Doğrulama |
-|---|---|
-| Rust çekirdeği: sürüm/ABI el sıkışması, kare-doğru zaman matematiği, zaman kodu, akışlı SHA-256 | `cargo test`: 10/10 geçti; `cargo clippy -D warnings`: temiz |
-| Rust C ABI sözleşmesi | Python ctypes ile Dart'ın çağıracağı imzalarla doğrulandı; 3 MB dosyada SHA-256 `hashlib` ile birebir |
+## Phase 2a — tamamlandı (CI'da derlendi + testler geçti, cihazda doğrulama bekliyor)
+- **Medya içe aktarma (Android):** sistem belge seçicisi (depolama izni gerekmez), çoklu seçim, video/ses/fotoğraf. Kopya `.part` dosyasına akışla yazılır, `fsync` + yeniden adlandırma; ilerleme çubuğu; boş alan denetimi (dosya + 64 MB pay).
+- **Meta veri:** süre (µs), çözünürlük, döndürme, kare hızı, video/ses kodeği, örnekleme hızı, kanal, bit hızı, MIME (`MediaMetadataRetriever` + `MediaExtractor`; fotoğraflarda EXIF yönü).
+- **Küçük resim:** 320 px JPEG, `cache/thumbs/` (video: ~1. saniye; ses: gömülü kapak; fotoğraf: döndürülmüş).
+- **Bütünlük:** SHA-256 Rust çekirdeğinde, arka plan isolate'te. Aynı dosya ikinci kez eklenmez.
+- **Tutarlılık:** önce dosyalar, sonra manifest; kayıt başarısızsa kopyalar silinir. Medya kaldırmada önce manifest, sonra dosya. Yarım `.part` dosyaları proje açılışında temizlenir.
+- **Editör:** Medya kutusu (küçük resim, süre), ayrıntı sayfası, "Zaman çizelgesine ekle" (uygun kilitsiz kanalın sonuna), klip kaldırma (ripple), önizleme çerçevesinde ilk klibin küçük resmi, kaydedilmemiş değişiklik algısı klipleri de kapsar.
+- **Format:** `AssetRef.name`, `AssetRef.media` (isteğe bağlı, geriye uyumlu; sürüm artırımı yok), sıkılaştırılmış göreli yol denetimi.
+- **Uygulama ikonu** (kaynak: `docs/brand/app_icon.svg`).
+- **FFmpeg kararı:** LGPL, dinamik `.so`, GPL bileşen yok; kodlama MediaCodec ile (`docs/LICENSES.md`).
 
-## Yazıldı, henüz derlenmedi/çalıştırılmadı
-Geliştirme ortamında Flutter/Dart SDK yoktu; bu kod **derlenmedi ve testleri çalıştırılmadı**. CI (GitHub Actions) ilk çalıştığında doğrulanacak.
-- `packages/project_format`: manifest modeli, şema doğrulama, sürüm göçü altyapısı, atomik kayıt (tmp → flush → rename), `.bak` ile çökme kurtarma, çoğaltma, silme, yol güvenliği — 14 birim testi yazıldı.
-- `packages/design_system`: siyah/kömür + agresif kırmızı tema, ortak bileşenler.
-- `apps/mobile`: 5 sekmeli mobil kabuk (Ana Sayfa, Projeler, Editör, Araçlar, Daha Fazla → YZ, Yayıncı, Ayarlar), SQLite proje indeksi + tercih tablosu (şema göçleri), proje oluştur/aç/yeniden adlandır/çoğalt/sil (onaylı), editörde en-boy/FPS ve kanal kilit/gizle/sessiz ayarlarının kaydı, Rust ile süre zaman kodu ve manifest SHA-256 gösterimi, TR/EN dil altyapısı, gizlilik sayfası.
-- Henüz olmayan modüller (Medya Araçları, YZ, Sosyal Yayıncı) çalışıyormuş gibi gösterilmiyor; hangi fazda geleceği yazıyor.
+## Phase 1 — tamamlandı
+Rust çekirdeği (zaman matematiği, zaman kodu, SHA-256, C ABI), `.vroq` proje formatı (atomik kayıt, `.bak` kurtarma, göç altyapısı), SQLite indeks, 5 sekmeli mobil kabuk, TR/EN, uygulama içi güncelleme (GitHub Releases + SHA-256 + aynı imza), imzalı CI yayını.
 
-## Eklendi (2026-12-01, yazıldı — derlenmedi)
-- Uygulama içi güncelleme: GitHub Releases denetimi, akışlı indirme + ilerleme, Rust ile SHA-256 doğrulama (arka plan isolate), Android yükleyici köprüsü (Kotlin MethodChannel + FileProvider, yalnızca cache/updates), "bilinmeyen uygulama" izni akışı, açılışta otomatik denetim (kapatılabilir), Ana Sayfa'da güncelleme bandı.
-- CI: sabit anahtarla imzalama (apksigner), sürüm = 0.1.<run>, `main` push'unda Release yayını.
-- `scripts/patch_android.py`: idempotent Android özelleştirmesi (sahte proje üzerinde iki kez çalıştırılıp doğrulandı).
-
-## Bekleyen (Phase 1 içinde)
-- Windows masaüstü uygulaması (`apps/desktop`) — kullanıcı mobil öncelik istedi.
-- Cihazda uçtan uca doğrulama (oluştur → kaydet → kapat → yeniden aç → sil).
-- Uygulama ikonu.
+## Bekleyen
+- Phase 2b: oynatma/önizleme (ExoPlayer/Media3 → Flutter Texture), FFmpeg LGPL derlemesi (CI), Medya Araçları ekranı (sıkıştır, kırp, birleştir, GIF, meta veri görüntüleyici).
+- Windows masaüstü (`apps/desktop`) — mobil öncelikli.
 
 ## Bilinen hatalar / riskler
-- Dart kodu hiç derlenmedi: ilk CI çalışmasında küçük derleme hataları çıkabilir.
-- Release APK şimdilik debug anahtarıyla imzalı (yan yükleme için yeterli, Play Store için değil).
-- En büyük mimari risk (doküman B1): çok katmanlı gerçek zamanlı önizleme. Phase 2–3'te Rust tarafında compositing + Flutter Texture gerekecek.
+- Phase 2a cihazda henüz denenmedi (Kotlin köprüsü yalnızca CI'da derlendi).
+- Seçicideki dosya izni geçicidir; kopya hemen yapıldığı için sorun değil, ama "projeye kopyalamadan bağla" modu ileride kalıcı izin (`takePersistableUriPermission`) gerektirecek.
+- Platformun çözemediği biçimler (bazı MKV/WEBM/FLAC) "desteklenmeyen dosya" olarak reddedilir; FFmpeg ile çözülecek.
+- Flutter 3.47+ `package:flutter/material.dart` için kullanımdan kaldırma bildirimi veriyor (`material_ui`'ye geçiş) — yalnızca bilgi düzeyi, derlemeyi etkilemiyor.
+- En büyük mimari risk: çok katmanlı gerçek zamanlı önizleme (Rust compositing + Flutter Texture).
 
 ## Derleme durumu
 | Hedef | Durum |
 |---|---|
-| Rust (x86_64 Linux) | ✅ derlendi, test edildi |
-| Rust (Android arm64/armv7/x86_64) | ✅ CI'da `cargo-ndk` ile derlendi |
-| Flutter Android APK | ✅ CI'da derlendi (run 46691366692, ~24 MB); `flutter analyze` + `flutter test` geçti. Release imzası bekliyor (secret parolası yanlış) |
+| Rust (x86_64 Linux, Android arm64/armv7/x86_64) | ✅ |
+| Flutter Android APK | ✅ CI run 46698292262 (dal `phase2-media-import`): analyze temiz (yalnızca info), testler geçti, imzalandı |
 | Windows | ❌ başlanmadı |
 
 ## Test sonuçları
-- Rust: 6 birim + 4 FFI testi geçti (gerçekten çalıştırıldı).
-- Dart: CI'da çalıştırıldı ve geçti (project_format + app testleri).
+- Rust: 6 birim + 4 FFI testi.
+- project_format: + MediaInfo gidiş-dönüş, eski asset'ler, geçersiz meta veri/yol, asset dosya yardımcıları, `.part` temizliği.
+- Uygulama: + `timeline_ops` (uzantı seçimi, ardışık yerleştirme, kilitli kanal, ripple silme, asset kaldırma sonrası geçerli manifest), `ProbedMedia` ayrıştırma, süre biçimi.
 
 ## Engeller
-- Bu oturumda Flutter SDK ve Android SDK kurulamıyor (ağ kapalı) → APK burada üretilemez.
+- Bu oturumda Flutter/Dart/Android SDK yok (ağ kısıtlı) → derleme ve testler CI'da.
 
 ## Sonraki görevler
-1. Depoyu GitHub'a yükleyip CI'ı çalıştırmak; çıkan hataları düzeltmek.
-2. APK'yı cihazda kurup Phase 1 kabul kriterini doğrulamak.
-3. FFmpeg lisans kararı (LGPL, dinamik bağlama) → Phase 2'den önce.
-4. Phase 2: FFmpeg entegrasyonu, medya içe aktarma (MediaStore), meta veri, küçük resim.
+1. 0.1.x güncellemesini cihazda dene: video + fotoğraf + ses içe aktar, ayrıntıları kontrol et, zaman çizelgesine ekle, kaydet, uygulamayı kapat/aç, medyayı kaldır.
+2. Phase 2b: Media3 ile tek klip oynatma + editörde oynat/duraklat.
+3. FFmpeg LGPL derleme betiği + CI önbelleği.
