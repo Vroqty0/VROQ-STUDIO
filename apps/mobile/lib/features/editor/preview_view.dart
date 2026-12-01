@@ -33,24 +33,23 @@ class PreviewFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AspectRatio(
-      aspectRatio: 1,
-      child: Container(
-        color: VroqColors.charcoal,
-        alignment: Alignment.center,
-        padding: const EdgeInsets.all(VroqSpacing.lg),
-        child: AspectRatio(
-          aspectRatio: aspect,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: VroqColors.black,
-              border: Border.all(color: VroqColors.outline),
-            ),
-            child: ClipRect(
-              child: ListenableBuilder(
-                listenable: controller,
-                builder: (context, _) => _content(context),
-              ),
+    // Fills the space the editor gives it; the frame keeps the project
+    // aspect ratio inside.
+    return Container(
+      color: VroqColors.charcoal,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(VroqSpacing.sm),
+      child: AspectRatio(
+        aspectRatio: aspect,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: VroqColors.black,
+            border: Border.all(color: VroqColors.outline),
+          ),
+          child: ClipRect(
+            child: ListenableBuilder(
+              listenable: controller,
+              builder: (context, _) => _content(context),
             ),
           ),
         ),
@@ -155,16 +154,19 @@ class PreviewFrame extends StatelessWidget {
   }
 }
 
-/// Play/pause, scrubber and timecode under the preview.
+/// Play/pause and timecode under the preview (the timeline scrubs), with
+/// room for extra actions on the right.
 class TransportBar extends StatelessWidget {
   const TransportBar({
     super.key,
     required this.controller,
     required this.formatUs,
+    this.trailing = const [],
   });
 
   final PreviewController controller;
   final String Function(int us) formatUs;
+  final List<Widget> trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -184,23 +186,16 @@ class TransportBar extends StatelessWidget {
               icon: Icon(c.isPlaying ? Icons.pause : Icons.play_arrow),
             ),
             Expanded(
-              child: Slider(
-                value: total > 0 ? pos.toDouble() : 0,
-                max: total > 0 ? total.toDouble() : 1,
-                onChangeStart: enabled ? (_) => c.beginScrub() : null,
-                onChanged: enabled
-                    ? (v) => c.seek(v.round(), fast: true)
-                    : null,
-                onChangeEnd: enabled ? (v) => c.endScrub(v.round()) : null,
+              child: Text(
+                '${formatUs(pos)} / ${formatUs(total)}',
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontFamily: 'monospace',
+                    fontSize: 11,
+                    color: VroqColors.textSecondary),
               ),
             ),
-            Text(
-              '${formatUs(pos)} / ${formatUs(total)}',
-              style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 11,
-                  color: VroqColors.textSecondary),
-            ),
+            ...trailing,
           ],
         );
       },

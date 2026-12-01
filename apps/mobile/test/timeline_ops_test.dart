@@ -114,5 +114,7 @@ void main() {
     expect(formatDurationUs(0), '0:00');
     expect(formatDurationUs(61500000), '1:02');
     expect(formatDurationUs(3600000000), '1:00:00');
+    expect(formatDurationUs(61540000, tenths: true), '1:01.5');
+    expect(formatDurationUs(0, tenths: true), '0:00.0');
   });
 }
