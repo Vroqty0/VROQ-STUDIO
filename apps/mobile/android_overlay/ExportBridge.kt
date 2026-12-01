@@ -19,6 +19,10 @@ import androidx.core.content.FileProvider
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.ChannelMixingAudioProcessor
+import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
@@ -36,13 +40,21 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.util.concurrent.Executors
 import kotlin.math.max
 import kotlin.math.roundToLong
 
 /**
- * Channel "vroq/export": renders one timeline track to an H.264/AAC MP4
- * with Media3 Transformer (hardware MediaCodec encoders, no FFmpeg).
+ * Channel "vroq/export": renders the timeline to an H.264/AAC MP4 (or an
+ * AAC M4A for audio-only timelines) with Media3 Transformer (hardware
+ * MediaCodec encoders, no FFmpeg).
+ *
+ * The first sequence is the picture track (or, in audio mode, the first
+ * audio track); every other audio track is a further sequence that
+ * Transformer mixes in. Every audio input is converted to 44.1 kHz stereo
+ * first, because the mixer needs one PCM format. Gaps in audio sequences
+ * are cut from one silent WAV.
  *
  * Dart sends the sequence already cut (see export_plan.dart): video parts
  * with their source range, stills and black gaps with a duration. Stills
@@ -53,7 +65,9 @@ import kotlin.math.roundToLong
  *
  * The file is written to cache/exports/ and only becomes visible to the
  * user through "Save as" (system document screen) or the share sheet, so
- * no storage permission is needed.
+ * no storage permission is needed. While it runs, ExportService keeps the
+ * app in the foreground (notification with progress and Cancel), so it
+ * survives switching to another app.
  */
 @OptIn(markerClass = [UnstableApi::class])
 class ExportBridge(
@@ -65,6 +79,8 @@ class ExportBridge(
         private const val POLL_MS = 250L
         private const val SPACE_MARGIN = 100L * 1024 * 1024
         private const val MAX_FILE_NAME = 80
+        private const val SAMPLE_RATE = 44_100
+        private const val NOTIFY_PERMISSION_REQUEST = 0x7625
     }
 
     private class BridgeError(val code: String, message: String) : Exception(message)
@@ -84,11 +100,10 @@ class ExportBridge(
                     cancel()
                     result.success(null)
                 }
-                "saveAs" -> saveAs(
-                    exported(call.argument<String>("path")),
-                    call.argument<String>("fileName") ?: "VROQ.mp4",
-                    result,
-                )
+                "saveAs" -> {
+                    val file = exported(call.argument<String>("path"))
+                    saveAs(file, call.argument<String>("fileName") ?: file.name, result)
+                }
                 "share" -> {
                     share(exported(call.argument<String>("path")))
                     result.success(null)
@@ -117,7 +132,11 @@ class ExportBridge(
 
     // ------------------------------------------------------------- export
 
-    private inner class Job(val result: MethodChannel.Result, val work: File) {
+    private inner class Job(
+        val result: MethodChannel.Result,
+        val work: File,
+        val title: String,
+    ) {
         var transformer: Transformer? = null
         var finished = false
         val startedAt = SystemClock.elapsedRealtime()
@@ -129,6 +148,7 @@ class ExportBridge(
                 if (finished) return
                 if (t.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) {
                     channel.invokeMethod("progress", mapOf("progress" to holder.progress / 100.0))
+                    ExportService.update(activity, title, holder.progress)
                 }
                 main.postDelayed(this, POLL_MS)
             }
@@ -141,6 +161,7 @@ class ExportBridge(
             main.removeCallbacks(poll)
             if (job === this) job = null
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            ExportService.stop(activity)
             try {
                 body() // may still move the output out of [work]
             } finally {
@@ -150,23 +171,32 @@ class ExportBridge(
     }
 
     private fun start(call: MethodCall, result: MethodChannel.Result) {
-        if (job != null) throw BridgeError("busy", "An export is already running")
+        if (job != null || ExportService.active) {
+            throw BridgeError("busy", "An export is already running")
+        }
+        val audioMode = call.argument<String>("mode") == "audio"
         val items = call.argument<List<Map<String, Any?>>>("items") ?: emptyList()
         require(items.isNotEmpty()) { "Nothing to export" }
+        val beds = call.argument<List<List<Map<String, Any?>>>>("beds")
+            ?.filter { it.isNotEmpty() } ?: emptyList()
         val width = call.argument<Number>("width")?.toInt() ?: 0
         val height = call.argument<Number>("height")?.toInt() ?: 0
-        require(width in 2..4096 && height in 2..4096) { "Bad output size" }
+        if (!audioMode) require(width in 2..4096 && height in 2..4096) { "Bad output size" }
         val fps = (call.argument<Number>("fps")?.toInt() ?: 30).coerceIn(1, 120)
         val muted = call.argument<Boolean>("muted") ?: false
-        val name = safeName(call.argument<String>("fileName") ?: "VROQ.mp4")
+        val ext = if (audioMode) "m4a" else "mp4"
+        val name = safeName(call.argument<String>("fileName") ?: "VROQ.$ext", ext)
         val requestedBitrate = call.argument<Number>("videoBitrateBps")?.toLong()
 
         exportDir.mkdirs()
         val work = File(exportDir, "work-${System.currentTimeMillis()}")
         work.mkdirs()
-        val j = Job(result, work)
+        val j = Job(result, work, name)
         job = j
         activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        askNotificationPermissionOnce()
+        ExportService.onCancel = { if (job === j) cancel() }
+        ExportService.start(activity, name)
 
         // Decoding stills can take a moment; keep it off the main thread.
         io.execute {
@@ -174,8 +204,24 @@ class ExportBridge(
                 if (StatFs(exportDir.path).availableBytes < SPACE_MARGIN) {
                     throw BridgeError("no_space", "Not enough free space")
                 }
-                val sequence = buildSequence(items, width, height, fps, muted, work)
-                main.post { begin(j, sequence, width, height, fps, muted, name, requestedBitrate) }
+                val silence = SilenceSource(work)
+                val sequences = ArrayList<EditedMediaItemSequence>()
+                sequences.add(
+                    EditedMediaItemSequence(
+                        if (audioMode) {
+                            buildAudioSequence(items, silence)
+                        } else {
+                            buildSequence(items, width, height, fps, muted, work)
+                        },
+                    ),
+                )
+                for (bed in beds) {
+                    sequences.add(EditedMediaItemSequence(buildAudioSequence(bed, silence)))
+                }
+                val hasSound = audioMode || !muted || beds.isNotEmpty()
+                main.post {
+                    begin(j, sequences, hasSound, audioMode, width, height, fps, name, requestedBitrate)
+                }
             } catch (e: Exception) {
                 main.post { fail(j, e) }
             }
@@ -184,24 +230,25 @@ class ExportBridge(
 
     private fun begin(
         j: Job,
-        edited: List<EditedMediaItem>,
+        sequences: List<EditedMediaItemSequence>,
+        hasSound: Boolean,
+        audioMode: Boolean,
         width: Int,
         height: Int,
         fps: Int,
-        muted: Boolean,
         name: String,
         requestedBitrate: Long?,
     ) {
         if (j.finished) return // cancelled while preparing
         val output = uniqueOutput(name)
-        val temp = File(j.work, "out.mp4")
-        val composition = Composition.Builder(listOf(EditedMediaItemSequence(edited)))
+        val temp = File(j.work, if (audioMode) "out.m4a" else "out.mp4")
+        val composition = Composition.Builder(sequences)
             // Stills, gaps and silent clips have no audio: pad with silence.
-            .experimentalSetForceAudioTrack(!muted)
+            .experimentalSetForceAudioTrack(hasSound && !audioMode)
             .build()
 
         // Project setting, else roughly 0.1 bit per pixel per frame.
-        val bitrate = (requestedBitrate ?: (width.toLong() * height * fps / 10))
+        val bitrate = (requestedBitrate ?: (maxOf(2, width).toLong() * maxOf(2, height) * fps / 10))
             .coerceIn(500_000L, 50_000_000L).toInt()
         val encoders = DefaultEncoderFactory.Builder(activity)
             .setRequestedVideoEncoderSettings(
@@ -284,12 +331,12 @@ class ExportBridge(
         muted: Boolean,
         work: File,
     ): List<EditedMediaItem> {
-        val frame = Effects(
-            emptyList(),
-            listOf<Effect>(
-                Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT),
-            ),
+        val presentation = listOf<Effect>(
+            Presentation.createForWidthAndHeight(width, height, Presentation.LAYOUT_SCALE_TO_FIT),
         )
+        // Fresh audio processors per item: they keep state.
+        val frame = Effects(emptyList(), presentation)
+        fun withAudio() = Effects(normalizeAudio(), presentation)
         var black: File? = null
         val out = ArrayList<EditedMediaItem>(items.size)
         items.forEachIndexed { i, item ->
@@ -312,7 +359,7 @@ class ExportBridge(
                         .build()
                     out.add(
                         EditedMediaItem.Builder(media)
-                            .setEffects(frame)
+                            .setEffects(if (muted) frame else withAudio())
                             .setRemoveAudio(muted)
                             .build(),
                     )
@@ -341,6 +388,122 @@ class ExportBridge(
             }
         }
         return out
+    }
+
+    /** 44.1 kHz stereo 16-bit, the one format the mixer gets. */
+    private fun normalizeAudio(): List<AudioProcessor> {
+        val channels = ChannelMixingAudioProcessor().apply {
+            putChannelMixingMatrix(ChannelMixingMatrix.create(1, 2))
+            putChannelMixingMatrix(ChannelMixingMatrix.create(2, 2))
+        }
+        val rate = SonicAudioProcessor().apply { setOutputSampleRateHz(SAMPLE_RATE) }
+        return listOf(channels, rate)
+    }
+
+    /**
+     * An audio-only sequence: "audio" items play the sound of a file range
+     * (any picture is dropped), "gap" items are silence.
+     */
+    private fun buildAudioSequence(
+        items: List<Map<String, Any?>>,
+        silence: SilenceSource,
+    ): List<EditedMediaItem> = items.mapIndexed { i, item ->
+        val durationUs = (item["durationUs"] as? Number)?.toLong() ?: 0L
+        require(durationUs >= 1000L) { "Audio item $i is too short" }
+        val (file, start, end) = when (val kind = item["kind"] as? String) {
+            "audio", "video" -> {
+                val f = insideAppData(item["path"] as? String)
+                val s = ((item["startUs"] as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
+                val e = (item["endUs"] as? Number)?.toLong() ?: (s + durationUs)
+                require(e > s) { "Audio item $i ends before it starts" }
+                Triple(f, s, e)
+            }
+            "gap" -> Triple(silence.fileFor(durationUs), 0L, durationUs)
+            else -> throw IllegalArgumentException("Unknown audio item kind $kind")
+        }
+        val media = MediaItem.Builder()
+            .setUri(Uri.fromFile(file))
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                    .setStartPositionMs(start / 1000L)
+                    .setEndPositionMs(end / 1000L)
+                    .build(),
+            )
+            .build()
+        EditedMediaItem.Builder(media)
+            .setRemoveVideo(true)
+            .setEffects(Effects(normalizeAudio(), emptyList()))
+            .build()
+    }
+
+    /**
+     * One silent 44.1 kHz stereo WAV in the work folder, grown on demand,
+     * that every gap in an audio sequence is cut from.
+     */
+    private inner class SilenceSource(private val work: File) {
+        private var file: File? = null
+        private var lengthUs = 0L
+
+        fun fileFor(durationUs: Long): File {
+            val current = file
+            if (current != null && lengthUs >= durationUs) return current
+            // Round up to whole seconds plus one, so clipping never runs out.
+            val seconds = durationUs / 1_000_000L + 2
+            val f = File(work, "silence-$seconds.wav")
+            writeSilentWav(f, seconds)
+            file = f
+            lengthUs = seconds * 1_000_000L
+            return f
+        }
+    }
+
+    private fun writeSilentWav(dest: File, seconds: Long) {
+        val channels = 2
+        val bytesPerFrame = 2 * channels
+        val dataBytes = seconds * SAMPLE_RATE * bytesPerFrame
+        require(dataBytes < Int.MAX_VALUE - 64) { "Gap is too long" }
+        if (StatFs(dest.parentFile!!.path).availableBytes < dataBytes + SPACE_MARGIN) {
+            throw BridgeError("no_space", "Not enough free space")
+        }
+        RandomAccessFile(dest, "rw").use { f ->
+            f.setLength(0)
+            fun le32(v: Int) = byteArrayOf(
+                (v and 0xff).toByte(), (v shr 8 and 0xff).toByte(),
+                (v shr 16 and 0xff).toByte(), (v shr 24 and 0xff).toByte(),
+            )
+            fun le16(v: Int) = byteArrayOf((v and 0xff).toByte(), (v shr 8 and 0xff).toByte())
+            f.write("RIFF".toByteArray(Charsets.US_ASCII))
+            f.write(le32((36 + dataBytes).toInt()))
+            f.write("WAVEfmt ".toByteArray(Charsets.US_ASCII))
+            f.write(le32(16))
+            f.write(le16(1)) // PCM
+            f.write(le16(channels))
+            f.write(le32(SAMPLE_RATE))
+            f.write(le32(SAMPLE_RATE * bytesPerFrame))
+            f.write(le16(bytesPerFrame))
+            f.write(le16(16))
+            f.write("data".toByteArray(Charsets.US_ASCII))
+            f.write(le32(dataBytes.toInt()))
+            // Extending the file fills it with zeros = silence.
+            f.setLength(44L + dataBytes)
+        }
+    }
+
+    /** Asks for notification permission (Android 13+) once, for progress. */
+    private fun askNotificationPermissionOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val perm = android.Manifest.permission.POST_NOTIFICATIONS
+        if (androidx.core.content.ContextCompat.checkSelfPermission(activity, perm) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val prefs = activity.getSharedPreferences("vroq_export", Activity.MODE_PRIVATE)
+        if (prefs.getBoolean("askedNotifications", false)) return
+        prefs.edit().putBoolean("askedNotifications", true).apply()
+        androidx.core.app.ActivityCompat.requestPermissions(
+            activity, arrayOf(perm), NOTIFY_PERMISSION_REQUEST,
+        )
     }
 
     /** Decodes [src] upright and no larger than needed, as a JPEG. */
@@ -407,10 +570,11 @@ class ExportBridge(
 
     private fun saveAs(file: File, fileName: String, result: MethodChannel.Result) {
         if (pendingSave != null) throw BridgeError("busy", "A save screen is already open")
+        val ext = file.extension.lowercase()
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "video/mp4"
-            putExtra(Intent.EXTRA_TITLE, safeName(fileName))
+            type = mimeFor(file)
+            putExtra(Intent.EXTRA_TITLE, safeName(fileName, ext))
         }
         pendingSave = file to result
         try {
@@ -447,7 +611,7 @@ class ExportBridge(
     private fun share(file: File) {
         val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.updates", file)
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "video/mp4"
+            type = mimeFor(file)
             putExtra(Intent.EXTRA_STREAM, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -456,18 +620,25 @@ class ExportBridge(
 
     // ------------------------------------------------------------- paths
 
-    private fun safeName(raw: String): String {
+    private fun mimeFor(file: File): String =
+        if (file.extension.equals("m4a", ignoreCase = true)) "audio/mp4" else "video/mp4"
+
+    private fun safeName(raw: String, ext: String): String {
+        val suffix = ".$ext"
         var n = raw.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_").trim().trimStart('.')
-        if (!n.lowercase().endsWith(".mp4")) n += ".mp4"
-        if (n.length > MAX_FILE_NAME) n = n.substring(0, MAX_FILE_NAME - 4).trim() + ".mp4"
-        return if (n == ".mp4") "VROQ.mp4" else n
+        if (!n.lowercase().endsWith(suffix)) n += suffix
+        if (n.length > MAX_FILE_NAME) {
+            n = n.substring(0, MAX_FILE_NAME - suffix.length).trim() + suffix
+        }
+        return if (n == suffix) "VROQ$suffix" else n
     }
 
     private fun uniqueOutput(name: String): File {
-        val base = name.removeSuffix(".mp4")
+        val ext = name.substringAfterLast('.', "mp4")
+        val base = name.removeSuffix(".$ext")
         var f = File(exportDir, name)
         var n = 2
-        while (f.exists()) f = File(exportDir, "$base ($n).mp4").also { n++ }
+        while (f.exists()) f = File(exportDir, "$base ($n).$ext").also { n++ }
         return f
     }
 

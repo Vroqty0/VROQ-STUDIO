@@ -145,7 +145,9 @@ class _EditorBodyState extends State<_EditorBody> {
     if (!mounted || _trimBase != null) return;
     final plan = _buildPlan();
     final cur = _preview.plan;
-    if (!cur.sameSegments(plan) || cur.muted != plan.muted) {
+    if (!cur.sameSegments(plan) ||
+        cur.muted != plan.muted ||
+        !cur.sameBeds(plan)) {
       _preview.setPlan(plan);
     }
   }

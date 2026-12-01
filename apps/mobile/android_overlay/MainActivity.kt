@@ -15,7 +15,8 @@ import java.io.File
  * - "vroq/installer": in-app updates (below).
  * - "vroq/media": import, metadata and thumbnails (see MediaBridge).
  * - "vroq/player": timeline preview playback (see PlayerBridge).
- * - "vroq/export": timeline to MP4, save and share (see ExportBridge).
+ * - "vroq/export": timeline to MP4/M4A, save and share (see ExportBridge).
+ * - "vroq/tools": Media Tools screen (see ToolsBridge).
  *
  * Hands a downloaded, already SHA-256-verified update APK to the Android
  * package installer. Android itself then checks that the APK is signed with
@@ -25,6 +26,7 @@ class MainActivity : FlutterActivity() {
     private var media: MediaBridge? = null
     private var player: PlayerBridge? = null
     private var export: ExportBridge? = null
+    private var tools: ToolsBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -45,6 +47,12 @@ class MainActivity : FlutterActivity() {
         export?.dispose()
         export = exporter
         exportChannel.setMethodCallHandler { call, result -> exporter.handle(call, result) }
+
+        val toolsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vroq/tools")
+        val toolBridge = ToolsBridge(this, toolsChannel)
+        tools?.dispose()
+        tools = toolBridge
+        toolsChannel.setMethodCallHandler { call, result -> toolBridge.handle(call, result) }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vroq/installer")
             .setMethodCallHandler { call, result ->
@@ -75,6 +83,7 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (media?.onActivityResult(requestCode, resultCode, data) == true) return
         if (export?.onActivityResult(requestCode, resultCode, data) == true) return
+        if (tools?.onActivityResult(requestCode, resultCode, data) == true) return
         super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -85,6 +94,8 @@ class MainActivity : FlutterActivity() {
         player = null
         export?.dispose()
         export = null
+        tools?.dispose()
+        tools = null
         super.onDestroy()
     }
 

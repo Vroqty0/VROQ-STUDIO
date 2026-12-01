@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Only these cache folders are shared: updates/ with the system installer,
-     exports/ with the share sheet (finished MP4s only). -->
+     exports/ and tools/ with the share sheet (finished files only). -->
 <paths>
     <cache-path name="updates" path="updates/" />
     <cache-path name="exports" path="exports/" />
+    <cache-path name="tools" path="tools/" />
 </paths>

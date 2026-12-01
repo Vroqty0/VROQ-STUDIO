@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -15,6 +16,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.ClippingMediaSource
+import androidx.media3.exoplayer.source.ConcatenatingMediaSource2
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.exoplayer.source.SilenceMediaSource
@@ -22,6 +24,7 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
 import java.io.File
+import kotlin.math.abs
 
 /**
  * Channel "vroq/player": timeline preview with Media3 ExoPlayer, drawn into
@@ -31,6 +34,11 @@ import java.io.File
  * clipped to [startUs, endUs); a segment without one (still image or gap)
  * plays silence for durationUs while Flutter draws the picture on top. So a
  * single player clock drives the whole timeline.
+ *
+ * Other audio tracks ("beds") play in extra audio-only players. Each bed
+ * is one concatenated source covering timeline 0..end, so its position is
+ * the timeline position; the beds follow the main player's play/pause and
+ * seeks, and are re-seeked when they drift more than DRIFT_MS away.
  *
  * State goes back as "state" calls: index + positionUs inside the segment,
  * playing/ended flags, video size and the rotation Flutter must still apply.
@@ -73,6 +81,9 @@ class PlayerBridge(
                 )
                 "setVolume" -> p.player.volume =
                     (call.argument<Number>("volume")?.toFloat() ?: 1f).coerceIn(0f, 1f)
+                "setBeds" -> p.setBeds(
+                    call.argument<List<List<Map<String, Any?>>>>("beds") ?: emptyList(),
+                )
                 "dispose" -> {
                     players.remove(p.id)
                     p.release()
@@ -104,10 +115,15 @@ class PlayerBridge(
         private var released = false
         private var itemCount = 0
 
+        /** Timeline start of each playlist item, µs. */
+        private var startsUs = LongArray(0)
+        private val beds = ArrayList<Bed>()
+
         private val ticker = object : Runnable {
             override fun run() {
                 if (released) return
                 emit()
+                syncBeds(force = false)
                 if (player.isPlaying) main.postDelayed(this, TICK_MS)
             }
         }
@@ -149,6 +165,13 @@ class PlayerBridge(
             val factory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(activity))
             val sources = items.map { buildSource(it, factory) }
             itemCount = sources.size
+            startsUs = LongArray(items.size).also { starts ->
+                var t = 0L
+                items.forEachIndexed { i, item ->
+                    starts[i] = t
+                    t += (item["durationUs"] as? Number)?.toLong() ?: 0L
+                }
+            }
             player.pause()
             if (sources.isEmpty()) {
                 player.clearMediaItems()
@@ -159,6 +182,74 @@ class PlayerBridge(
             player.setMediaSources(sources, i, usToMs(positionUs))
             player.prepare()
             emit()
+            syncBeds(force = true)
+        }
+
+        // ---------------------------------------------------- audio beds
+
+        private inner class Bed(val player: ExoPlayer, val durationMs: Long)
+
+        fun setBeds(list: List<List<Map<String, Any?>>>) {
+            releaseBeds()
+            val factory = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(activity))
+            for (items in list) {
+                if (items.isEmpty()) continue
+                val concat = ConcatenatingMediaSource2.Builder()
+                var totalUs = 0L
+                for (item in items) {
+                    val d = (item["durationUs"] as? Number)?.toLong() ?: 0L
+                    concat.add(buildSource(item, factory), maxOf(1L, d / 1000L))
+                    totalUs += d
+                }
+                val p = ExoPlayer.Builder(activity).build()
+                p.repeatMode = Player.REPEAT_MODE_OFF
+                // Sound only: never decode the picture of a video on an audio track.
+                p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)
+                    .build()
+                p.setMediaSource(concat.build())
+                p.prepare()
+                beds.add(Bed(p, totalUs / 1000L))
+            }
+            syncBeds(force = true)
+        }
+
+        private fun releaseBeds() {
+            beds.forEach { it.player.release() }
+            beds.clear()
+        }
+
+        /** Main player's position on the timeline, ms. */
+        private fun timelineMs(): Long {
+            val i = player.currentMediaItemIndex
+            val base = if (i in startsUs.indices) startsUs[i] / 1000L else 0L
+            return base + player.currentPosition
+        }
+
+        /**
+         * Keeps the beds at the main player's timeline position and in the
+         * same play/pause state. [force] seeks them even without drift
+         * (after a seek or a new playlist).
+         */
+        private fun syncBeds(force: Boolean) {
+            if (beds.isEmpty() || released) return
+            val t = timelineMs()
+            val playing = player.isPlaying
+            for (b in beds) {
+                val p = b.player
+                if (t >= b.durationMs) {
+                    // This track has ended at this point of the timeline.
+                    if (p.playWhenReady) p.pause()
+                    continue
+                }
+                val drifted = p.playbackState == Player.STATE_READY &&
+                    abs(p.currentPosition - t) > DRIFT_MS
+                if (force || drifted || p.playbackState == Player.STATE_ENDED) {
+                    p.seekTo(t)
+                }
+                if (playing && !p.playWhenReady) p.play()
+                if (!playing && p.playWhenReady) p.pause()
+            }
         }
 
         private fun buildSource(
@@ -200,6 +291,7 @@ class PlayerBridge(
             if (released) return
             released = true
             main.removeCallbacks(ticker)
+            releaseBeds()
             player.removeListener(this)
             player.release()
             producer.release()
@@ -210,6 +302,7 @@ class PlayerBridge(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             main.removeCallbacks(ticker)
             if (isPlaying) main.post(ticker) else emit()
+            syncBeds(force = false)
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) = emit()
@@ -220,7 +313,10 @@ class PlayerBridge(
             oldPosition: Player.PositionInfo,
             newPosition: Player.PositionInfo,
             reason: Int,
-        ) = emit()
+        ) {
+            emit()
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) syncBeds(force = true)
+        }
 
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width > 0 && videoSize.height > 0) {
@@ -273,6 +369,7 @@ class PlayerBridge(
 
     companion object {
         private const val TICK_MS = 100L
+        private const val DRIFT_MS = 120L
         private const val DEFAULT_W = 1280
         private const val DEFAULT_H = 720
     }
