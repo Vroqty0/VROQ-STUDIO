@@ -11,7 +11,7 @@ import 'media_tools_screen.dart' show toolErrorText;
 class MediaInfoScreen extends StatefulWidget {
   const MediaInfoScreen({super.key, required this.media});
 
-  final PickedMedia media;
+  final ToolFile media;
 
   @override
   State<MediaInfoScreen> createState() => _MediaInfoScreenState();

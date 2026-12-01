@@ -97,7 +97,7 @@ class MediaToolsScreen extends StatelessWidget {
   Future<void> _open(BuildContext context, MediaTool tool) async {
     final s = S.of(context);
     final bridge = ServicesScope.of(context).tools;
-    List<PickedMedia> picked;
+    List<ToolFile> picked;
     try {
       picked = await bridge.pick(tool.mimes, multiple: tool.multiple);
     } catch (e) {
@@ -201,7 +201,7 @@ class _OptionsSheet extends StatefulWidget {
   const _OptionsSheet({required this.tool, required this.picked});
 
   final MediaTool tool;
-  final List<PickedMedia> picked;
+  final List<ToolFile> picked;
 
   @override
   State<_OptionsSheet> createState() => _OptionsSheetState();
@@ -224,9 +224,9 @@ class _OptionsSheetState extends State<_OptionsSheet> {
   int _gifFps = 10;
 
   // merge
-  late final List<PickedMedia> _order = [...widget.picked];
+  late final List<ToolFile> _order = [...widget.picked];
 
-  PickedMedia get _first => widget.picked.first;
+  ToolFile get _first => widget.picked.first;
 
   int get _durationUs => _details?.durationUs ?? 0;
 

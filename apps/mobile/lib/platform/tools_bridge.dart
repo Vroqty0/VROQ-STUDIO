@@ -6,8 +6,8 @@ import '../domain/media_tools.dart';
 import 'export_bridge.dart';
 
 /// A file chosen in the system picker (not copied anywhere).
-class PickedMedia {
-  const PickedMedia({
+class ToolFile {
+  const ToolFile({
     required this.uri,
     required this.name,
     this.sizeBytes,
@@ -19,9 +19,9 @@ class PickedMedia {
   final int? sizeBytes;
   final String? mime;
 
-  static PickedMedia fromMap(Map<Object?, Object?> m) {
+  static ToolFile fromMap(Map<Object?, Object?> m) {
     final size = m['size'];
-    return PickedMedia(
+    return ToolFile(
       uri: m['uri'] as String,
       name: (m['name'] as String?) ?? 'media',
       sizeBytes: size is int && size >= 0 ? size : null,
@@ -163,7 +163,7 @@ abstract class ToolsBridge {
   bool get isSupported;
 
   /// Opens the system picker; an empty list when the user backed out.
-  Future<List<PickedMedia>> pick(List<String> mimes, {bool multiple = false});
+  Future<List<ToolFile>> pick(List<String> mimes, {bool multiple = false});
 
   Future<MediaDetails> info(String uri);
 
@@ -196,13 +196,13 @@ class AndroidToolsBridge implements ToolsBridge {
   }
 
   @override
-  Future<List<PickedMedia>> pick(List<String> mimes,
+  Future<List<ToolFile>> pick(List<String> mimes,
       {bool multiple = false}) async {
     final r = await _channel.invokeListMethod<Object?>(
         'pick', {'mimes': mimes, 'multiple': multiple});
     return [
       for (final e in r ?? const <Object?>[])
-        if (e is Map<Object?, Object?>) PickedMedia.fromMap(e),
+        if (e is Map<Object?, Object?>) ToolFile.fromMap(e),
     ];
   }
 
@@ -264,7 +264,7 @@ class UnsupportedToolsBridge implements ToolsBridge {
   Never _no() => throw UnsupportedError('Media tools are not available here');
 
   @override
-  Future<List<PickedMedia>> pick(List<String> mimes,
+  Future<List<ToolFile>> pick(List<String> mimes,
           {bool multiple = false}) async =>
       _no();
 

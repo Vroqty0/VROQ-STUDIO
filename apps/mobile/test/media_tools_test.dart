@@ -125,7 +125,7 @@ void main() {
     expect(d.hasAudio, isTrue);
     expect(d.streams[1].channels, 2);
 
-    final p = PickedMedia.fromMap(
+    final p = ToolFile.fromMap(
         {'uri': 'content://x', 'name': 'x.mp3', 'size': -1, 'mime': null});
     expect(p.sizeBytes, isNull);
   });
