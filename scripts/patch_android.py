@@ -9,6 +9,7 @@
   (every *.kt file in android_overlay/ is copied next to MainActivity)
 - Launcher icon (android_overlay/res/mipmap-*/ic_launcher.png)
 - androidx.core dependency (FileProvider)
+- Media3 ExoPlayer dependency (timeline preview, PlayerBridge.kt)
 """
 import re
 import shutil
@@ -82,6 +83,13 @@ marker = "// vroq: androidx.core"
 if marker not in g:
     # Same syntax is valid in both Groovy and Kotlin DSL.
     g += f'\n{marker}\ndependencies {{\n    implementation("androidx.core:core:1.13.1")\n}}\n'
-    gradle.write_text(g, encoding="utf-8")
+marker = "// vroq: media3"
+if marker not in g:
+    g += (
+        f'\n{marker}\ndependencies {{\n'
+        '    implementation("androidx.media3:media3-exoplayer:1.4.1")\n'
+        '}\n'
+    )
+gradle.write_text(g, encoding="utf-8")
 
 print("Android project patched:", manifest)

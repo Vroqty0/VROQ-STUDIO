@@ -8,10 +8,13 @@ import 'package:project_format/project_format.dart';
 import '../../app/services.dart';
 import '../../app/shell.dart';
 import '../../core/format.dart';
+import '../../domain/playback_plan.dart';
 import '../../domain/timeline_ops.dart';
 import '../../l10n/strings.dart';
 import '../common/project_actions.dart';
 import 'media_bin.dart';
+import 'preview_controller.dart';
+import 'preview_view.dart';
 
 class EditorScreen extends StatelessWidget {
   const EditorScreen({super.key});
@@ -67,6 +70,9 @@ class _EditorBodyState extends State<_EditorBody> {
   late ProjectManifest _saved = widget.initial;
   bool _saving = false;
   String? _hash;
+  late final PreviewController _preview;
+  late final AppLifecycleListener _lifecycle;
+  bool _tabVisible = true;
 
   bool get _dirty =>
       _draft.timeline != _saved.timeline ||
@@ -86,7 +92,61 @@ class _EditorBodyState extends State<_EditorBody> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refreshHash());
+    _preview = PreviewController(ServicesScope.of(context).player);
+    // Stop sound when the app goes to the background.
+    _lifecycle = AppLifecycleListener(onHide: _preview.pause);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _refreshHash();
+      _syncPreview();
+      _preview.ensureStarted();
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The shell keeps tabs alive in an IndexedStack and turns tickers off
+    // for hidden ones; pause when the user leaves the editor tab.
+    final visible = TickerMode.valuesOf(context).enabled;
+    if (_tabVisible && !visible) _preview.pause();
+    _tabVisible = visible;
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _preview.dispose();
+    super.dispose();
+  }
+
+  /// Rebuilds the playback plan from the draft; the controller reloads the
+  /// native playlist only when segments actually changed.
+  void _syncPreview() {
+    if (!mounted) return;
+    final store = ServicesScope.of(context).projects.store;
+    final plan = buildPlaybackPlan(_draft, (a) {
+      try {
+        final f = store.assetFile(_draft.id, a);
+        return f.existsSync() ? f.path : null;
+      } catch (_) {
+        return null;
+      }
+    });
+    final cur = _preview.plan;
+    if (!cur.sameSegments(plan) || cur.muted != plan.muted) {
+      _preview.setPlan(plan);
+    }
+  }
+
+  File? _assetFileById(String id) {
+    final a = _asset(id);
+    if (a == null) return null;
+    try {
+      final f = ServicesScope.of(context).projects.store.assetFile(_draft.id, a);
+      return f.existsSync() ? f : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   void _refreshHash() {
@@ -213,6 +273,8 @@ class _EditorBodyState extends State<_EditorBody> {
         ? core.formatTimecode(_draft.durationUs, t.fpsNum, t.fpsDen)
         : '--:--:--:--';
     final poster = _posterFile();
+    // Every draft change rebuilds this widget; keep the preview in step.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncPreview());
 
     return Scaffold(
       appBar: AppBar(
@@ -241,53 +303,18 @@ class _EditorBodyState extends State<_EditorBody> {
         padding: const EdgeInsets.fromLTRB(
             VroqSpacing.lg, 0, VroqSpacing.lg, VroqSpacing.xl),
         children: [
-          // Preview frame (correct aspect ratio). Playback arrives in Phase 2.
-          AspectRatio(
-            aspectRatio: 1,
-            child: Container(
-              color: VroqColors.charcoal,
-              alignment: Alignment.center,
-              padding: const EdgeInsets.all(VroqSpacing.lg),
-              child: AspectRatio(
-                aspectRatio: t.width / t.height,
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: VroqColors.black,
-                    border: Border.all(color: VroqColors.outline),
-                  ),
-                  alignment: Alignment.center,
-                  child: ClipRect(
-                    child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (poster != null)
-                        Image.file(poster,
-                            fit: BoxFit.cover,
-                            gaplessPlayback: true,
-                            errorBuilder: (_, __, ___) =>
-                                const SizedBox.shrink()),
-                      Align(
-                        alignment: poster == null
-                            ? Alignment.center
-                            : Alignment.bottomCenter,
-                        child: Container(
-                          color: poster == null
-                              ? null
-                              : VroqColors.black.withValues(alpha: 0.6),
-                          padding: const EdgeInsets.all(VroqSpacing.xs),
-                          child: Text(
-                            '${t.width}×${t.height}\n$duration',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(color: VroqColors.grey),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  ),
-                ),
-              ),
-            ),
+          PreviewFrame(
+            controller: _preview,
+            aspect: t.width / t.height,
+            label: '${t.width}×${t.height}\n$duration',
+            poster: poster,
+            fileFor: _assetFileById,
+          ),
+          TransportBar(
+            controller: _preview,
+            formatUs: (us) => core.isAvailable
+                ? core.formatTimecode(us, t.fpsNum, t.fpsDen)
+                : formatDurationUs(us),
           ),
           const SizedBox(height: VroqSpacing.md),
           VroqPanel(

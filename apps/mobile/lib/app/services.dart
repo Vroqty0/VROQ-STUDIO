@@ -14,6 +14,7 @@ import '../domain/project_service.dart';
 import '../domain/update_service.dart';
 import '../l10n/strings.dart';
 import '../platform/media_bridge.dart';
+import '../platform/player_bridge.dart';
 
 /// Holds the selected UI language and persists it.
 class LanguageController extends ChangeNotifier {
@@ -46,6 +47,7 @@ class AppServices {
     required this.updates,
     required this.autoUpdateCheck,
     required this.media,
+    required this.player,
   });
 
   final Directory rootDir;
@@ -55,6 +57,9 @@ class AppServices {
   final LanguageController language;
   final UpdateService updates;
   final MediaImportService media;
+
+  /// Native preview player ("vroq/player"); unsupported off Android.
+  final PlayerBridge player;
 
   /// Whether the app checks GitHub Releases for updates on start.
   final ValueNotifier<bool> autoUpdateCheck;
@@ -112,6 +117,9 @@ class AppServices {
       updates: updates,
       autoUpdateCheck: ValueNotifier<bool>(auto),
       media: media,
+      player: Platform.isAndroid
+          ? AndroidPlayerBridge()
+          : const UnsupportedPlayerBridge(),
     );
   }
 
