@@ -14,6 +14,7 @@ import java.io.File
  * Channels:
  * - "vroq/installer": in-app updates (below).
  * - "vroq/media": import, metadata and thumbnails (see MediaBridge).
+ * - "vroq/player": timeline preview playback (see PlayerBridge).
  *
  * Hands a downloaded, already SHA-256-verified update APK to the Android
  * package installer. Android itself then checks that the APK is signed with
@@ -21,6 +22,7 @@ import java.io.File
  */
 class MainActivity : FlutterActivity() {
     private var media: MediaBridge? = null
+    private var player: PlayerBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -29,6 +31,12 @@ class MainActivity : FlutterActivity() {
         media?.dispose()
         media = bridge
         mediaChannel.setMethodCallHandler { call, result -> bridge.handle(call, result) }
+
+        val playerChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vroq/player")
+        val preview = PlayerBridge(this, flutterEngine.renderer, playerChannel)
+        player?.dispose()
+        player = preview
+        playerChannel.setMethodCallHandler { call, result -> preview.handle(call, result) }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vroq/installer")
             .setMethodCallHandler { call, result ->
@@ -64,6 +72,8 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         media?.dispose()
         media = null
+        player?.dispose()
+        player = null
         super.onDestroy()
     }
 

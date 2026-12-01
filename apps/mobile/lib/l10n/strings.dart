@@ -94,7 +94,10 @@ class S {
       'editor.saved': 'Saved',
       'editor.close': 'Close project',
       'editor.phase':
-          'Media import and placing clips work now. Playback, trimming and export arrive in the next phases.',
+          'Import, placing clips and preview playback work now. The preview plays one track (the first visible video track, otherwise audio). Trimming and export arrive in the next phases.',
+      'preview.play': 'Play',
+      'preview.pause': 'Pause',
+      'preview.error': 'Preview could not play this: {e}',
       'track.video': 'Video',
       'track.audio': 'Audio',
       'track.text': 'Text',
@@ -249,7 +252,10 @@ class S {
       'editor.saved': 'Kaydedildi',
       'editor.close': 'Projeyi kapat',
       'editor.phase':
-          'Medya içe aktarma ve klip yerleştirme çalışıyor. Oynatma, kırpma ve dışa aktarma sonraki fazlarda gelecek.',
+          'İçe aktarma, klip yerleştirme ve önizleme oynatma çalışıyor. Önizleme tek kanal oynatır (ilk görünür video kanalı, yoksa ses). Kırpma ve dışa aktarma sonraki fazlarda gelecek.',
+      'preview.play': 'Oynat',
+      'preview.pause': 'Duraklat',
+      'preview.error': 'Önizleme bunu oynatamadı: {e}',
       'track.video': 'Video',
       'track.audio': 'Ses',
       'track.text': 'Metin',
