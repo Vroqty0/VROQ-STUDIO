@@ -1,0 +1,36 @@
+name: vroq_mobile
+description: VROQ STUDIO for Android (touch-first editor shell).
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+  flutter: '>=3.22.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # Shared VROQ packages (monorepo).
+  design_system:
+    path: ../../packages/design_system
+  project_format:
+    path: ../../packages/project_format
+
+  # SQLite on Android/iOS (native sqlite, transactions, migrations).
+  # Desktop will use sqflite_common_ffi behind the same repository interface.
+  sqflite: ^2.3.3
+  # Locates the app-private documents directory (no storage permission needed).
+  path_provider: ^2.1.3
+  # Platform-correct path joining.
+  path: ^1.9.0
+  # String/memory helpers for dart:ffi calls into the Rust core.
+  ffi: ^2.1.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
