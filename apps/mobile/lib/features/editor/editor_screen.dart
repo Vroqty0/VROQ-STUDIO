@@ -13,6 +13,7 @@ import '../../domain/playback_plan.dart';
 import '../../domain/timeline_ops.dart';
 import '../../l10n/strings.dart';
 import '../common/project_actions.dart';
+import 'export_sheet.dart';
 import 'media_bin.dart';
 import 'preview_controller.dart';
 import 'preview_view.dart';
@@ -142,8 +143,16 @@ class _EditorBodyState extends State<_EditorBody> {
   /// trim handle is dragged (the old playlist is used to show frames).
   void _syncPreview() {
     if (!mounted || _trimBase != null) return;
+    final plan = _buildPlan();
+    final cur = _preview.plan;
+    if (!cur.sameSegments(plan) || cur.muted != plan.muted) {
+      _preview.setPlan(plan);
+    }
+  }
+
+  PlaybackPlan _buildPlan() {
     final store = ServicesScope.of(context).projects.store;
-    final plan = buildPlaybackPlan(_draft, (a) {
+    return buildPlaybackPlan(_draft, (a) {
       try {
         final f = store.assetFile(_draft.id, a);
         return f.existsSync() ? f.path : null;
@@ -151,10 +160,12 @@ class _EditorBodyState extends State<_EditorBody> {
         return null;
       }
     });
-    final cur = _preview.plan;
-    if (!cur.sameSegments(plan) || cur.muted != plan.muted) {
-      _preview.setPlan(plan);
-    }
+  }
+
+  Future<void> _export() async {
+    await _preview.pause();
+    if (!mounted) return;
+    await showExportFlow(context, draft: _draft, plan: _buildPlan());
   }
 
   File? _assetFileById(String id) {
@@ -476,6 +487,12 @@ class _EditorBodyState extends State<_EditorBody> {
       appBar: AppBar(
         title: Text(_draft.name, overflow: TextOverflow.ellipsis),
         actions: [
+          IconButton(
+            tooltip: s.t('export.title'),
+            icon: const Icon(Icons.ios_share),
+            onPressed:
+                _draft.durationUs > 0 && _trimBase == null ? _export : null,
+          ),
           IconButton(
             tooltip: s.t('editor.close'),
             icon: const Icon(Icons.close),

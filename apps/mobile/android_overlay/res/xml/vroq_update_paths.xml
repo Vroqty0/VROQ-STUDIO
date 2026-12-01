@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the app's own cache/updates folder is shared with the system installer. -->
+<!-- Only these cache folders are shared: updates/ with the system installer,
+     exports/ with the share sheet (finished MP4s only). -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="exports" path="exports/" />
 </paths>

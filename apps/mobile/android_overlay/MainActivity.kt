@@ -15,6 +15,7 @@ import java.io.File
  * - "vroq/installer": in-app updates (below).
  * - "vroq/media": import, metadata and thumbnails (see MediaBridge).
  * - "vroq/player": timeline preview playback (see PlayerBridge).
+ * - "vroq/export": timeline to MP4, save and share (see ExportBridge).
  *
  * Hands a downloaded, already SHA-256-verified update APK to the Android
  * package installer. Android itself then checks that the APK is signed with
@@ -23,6 +24,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     private var media: MediaBridge? = null
     private var player: PlayerBridge? = null
+    private var export: ExportBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -37,6 +39,12 @@ class MainActivity : FlutterActivity() {
         player?.dispose()
         player = preview
         playerChannel.setMethodCallHandler { call, result -> preview.handle(call, result) }
+
+        val exportChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vroq/export")
+        val exporter = ExportBridge(this, exportChannel)
+        export?.dispose()
+        export = exporter
+        exportChannel.setMethodCallHandler { call, result -> exporter.handle(call, result) }
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "vroq/installer")
             .setMethodCallHandler { call, result ->
@@ -66,6 +74,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (media?.onActivityResult(requestCode, resultCode, data) == true) return
+        if (export?.onActivityResult(requestCode, resultCode, data) == true) return
         super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -74,6 +83,8 @@ class MainActivity : FlutterActivity() {
         media = null
         player?.dispose()
         player = null
+        export?.dispose()
+        export = null
         super.onDestroy()
     }
 
