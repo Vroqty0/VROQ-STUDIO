@@ -3,7 +3,7 @@
 _Son güncelleme: 2026-12-01_
 
 ## Mevcut faz
-**PHASE 2 — MEDYA: kod tamam, cihazda kabul testi bekliyor (Android öncelikli).** Son dilimler: 2e (ses kanalı karışımı, M4A, arka planda dışa aktarma, geçmiş), 2f (Medya Araçları), 2g (dalga formu). Dal `phase2e-audio-tools`.
+**PHASE 2 — MEDYA: kod tamam, cihazda kabul testi bekliyor (Android öncelikli).** Son dilimler: 2e (ses kanalı karışımı, M4A, arka planda dışa aktarma, geçmiş), 2f (Medya Araçları), 2g (dalga formu). Dal `phase2e-audio-tools`, PR #5 (birleştirilmedi — önce cihaz testi).
 Phase 1 kabul kriteri cihazda doğrulandı (sürüm 0.1.3).
 **FFmpeg Phase 2'den çıkarıldı** (aşağıda "FFmpeg kararı — güncelleme"): Phase 2'nin tüm araçları Media3 + MediaCodec ile çalışıyor.
 
@@ -58,7 +58,7 @@ Phase 1 kabul kriteri cihazda doğrulandı (sürüm 0.1.3).
 - **Editör:** önizleme çerçevesinde video dokusu (kendi en-boy oranı, platform döndürmediyse Flutter döndürür), oynat/duraklat, kaydırıcı (sürüklerken anahtar kareye hızlı arama, bırakınca tam arama), zaman kodu. Taslak değişince çalma listesi yalnızca bölümler değiştiyse yeniden yüklenir; susturma yalnızca ses düzeyini değiştirir.
 - Uygulama arka plana geçince ve Editör sekmesinden çıkınca duraklar.
 - **Testler:** `playback_plan_test` (boşluk, çakışma kesme, gizli kanal → ses, eksik dosya, konum eşleme), `preview_controller_test` (sahte oynatıcı ile yükleme, arama, susturma, sona gelince baştan, sürükleme).
-- **Sınırlar:** tek kanal önizlenir (çok katmanlı birleştirme ve ayrı ses kanalı karışımı yok).
+- **Sınırlar:** tek görüntü kanalı önizlenir (katman yok). Ek ses kanalları Phase 2e'de eklendi.
 
 ## Phase 2a — tamamlandı (CI'da derlendi + testler geçti, cihazda doğrulama bekliyor)
 - **Medya içe aktarma (Android):** sistem belge seçicisi (depolama izni gerekmez), çoklu seçim, video/ses/fotoğraf. Kopya `.part` dosyasına akışla yazılır, `fsync` + yeniden adlandırma; ilerleme çubuğu; boş alan denetimi (dosya + 64 MB pay).
