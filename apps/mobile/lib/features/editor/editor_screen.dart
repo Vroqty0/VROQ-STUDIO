@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:design_system/design_system.dart';
 // Flutter's Clip (clip behaviour) would clash with the timeline Clip.
@@ -79,6 +80,8 @@ class _EditorBodyState extends State<_EditorBody> {
 
   final EditHistory<ProjectManifest> _history = EditHistory();
   final Map<String, File?> _thumbs = {};
+  final Map<String, Uint8List?> _waves = {};
+  final Set<String> _waveJobs = {};
   String? _selTrackId;
   String? _selClipId;
 
@@ -194,6 +197,43 @@ class _EditorBodyState extends State<_EditorBody> {
         }
       });
 
+  /// Audio peaks per asset, read once from the project cache. Missing
+  /// peaks are built in the background (first time an audio clip shows).
+  Uint8List? _peaksFor(String assetId) {
+    if (_waves.containsKey(assetId)) return _waves[assetId];
+    Uint8List? data;
+    File? file;
+    try {
+      file = ServicesScope.of(context)
+          .projects
+          .store
+          .waveformFile(_draft.id, assetId);
+      if (file.existsSync()) data = file.readAsBytesSync();
+    } catch (_) {
+      data = null;
+    }
+    _waves[assetId] = data;
+    if (data == null && file != null) _buildWaveform(assetId, file);
+    return data;
+  }
+
+  Future<void> _buildWaveform(String assetId, File dest) async {
+    if (!_waveJobs.add(assetId)) return; // once per asset and session
+    final bridge = ServicesScope.of(context).media.bridge;
+    final a = _asset(assetId);
+    final src = _assetFileById(assetId);
+    if (!bridge.isSupported || a == null || src == null) return;
+    final hasAudio = a.kind == AssetKind.audio ||
+        (a.kind == AssetKind.video && a.media?.audioCodec != null);
+    if (!hasAudio) return;
+    try {
+      final n = await bridge.waveform(path: src.path, destPath: dest.path);
+      if (n > 0 && mounted) setState(() => _waves.remove(assetId));
+    } catch (_) {
+      // No waveform is fine: the clip is drawn without one.
+    }
+  }
+
   void _refreshHash() {
     if (!mounted) return;
     final service = ServicesScope.of(context).projects;
@@ -232,6 +272,7 @@ class _EditorBodyState extends State<_EditorBody> {
   void _adoptSaved(ProjectManifest saved) {
     _history.clear();
     _thumbs.clear();
+    _waves.clear();
     setState(() {
       _saved = saved;
       _draft = saved;
@@ -554,6 +595,7 @@ class _EditorBodyState extends State<_EditorBody> {
                 onTrimUpdate: _trimUpdate,
                 onTrimEnd: _trimEnd,
                 thumbFor: _thumbFor,
+                peaksFor: _peaksFor,
                 assetName: (id) => _asset(id)?.displayName ?? '?',
               ),
               _ClipToolbar(

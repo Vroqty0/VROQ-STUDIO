@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui show Clip;
 
 import 'package:design_system/design_system.dart';
@@ -10,6 +11,7 @@ import 'package:project_format/project_format.dart';
 import '../../core/format.dart';
 import '../../domain/timeline_ops.dart';
 import '../../l10n/strings.dart';
+import '../../platform/media_bridge.dart' show waveformPeaksPerSecond;
 import 'preview_controller.dart';
 
 /// Touch timeline: the playhead stays in the middle and the tracks slide
@@ -27,6 +29,7 @@ class TimelineView extends StatefulWidget {
     required this.onTrimEnd,
     required this.thumbFor,
     required this.assetName,
+    this.peaksFor,
   });
 
   final ProjectManifest draft;
@@ -43,6 +46,9 @@ class TimelineView extends StatefulWidget {
   final VoidCallback onTrimEnd;
   final File? Function(String assetId) thumbFor;
   final String Function(String assetId) assetName;
+
+  /// Audio peaks of an asset (null while missing or being built).
+  final Uint8List? Function(String assetId)? peaksFor;
 
   static const double rulerHeight = 20;
   static const double rowGap = 4;
@@ -278,6 +284,20 @@ class _TimelineViewState extends State<TimelineView> {
     final base = isVideo ? VroqColors.surfaceHigh : const Color(0xFF1E3A2B);
 
     final inner = <Widget>[];
+    final peaks = isVideo ? null : widget.peaksFor?.call(c.assetId);
+    if (peaks != null && peaks.isNotEmpty) {
+      inner.add(Positioned.fill(
+        child: CustomPaint(
+          painter: _WavePainter(
+            peaks: peaks,
+            sourceInUs: c.sourceInUs,
+            durationUs: c.durationUs,
+            clipWidth: right - left,
+            offsetX: visL - left,
+          ),
+        ),
+      ));
+    }
     if (thumb != null) {
       final tileW = h * 0.9;
       final first = math.max(0, ((visL - left) / tileW).floor());
@@ -431,6 +451,67 @@ class _RulerPainter extends CustomPainter {
       old.positionUs != positionUs ||
       old.pxPerUs != pxPerUs ||
       old.endUs != endUs;
+}
+
+/// Audio clip waveform: for every pixel column the loudest peak it covers,
+/// drawn symmetric around the middle (square-root scale so quiet parts
+/// stay visible). The bottom 12 px are left for the clip label.
+class _WavePainter extends CustomPainter {
+  _WavePainter({
+    required this.peaks,
+    required this.sourceInUs,
+    required this.durationUs,
+    required this.clipWidth,
+    required this.offsetX,
+  });
+
+  final Uint8List peaks;
+  final int sourceInUs;
+  final int durationUs;
+
+  /// Width of the whole clip (it may extend beyond the painted part).
+  final double clipWidth;
+
+  /// Distance from the clip's left edge to the painted area's left edge.
+  final double offsetX;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (clipWidth <= 0 || durationUs <= 0) return;
+    final mid = (size.height - 12) / 2;
+    final amp = mid - 1;
+    if (amp <= 1) return;
+    final usPerPx = durationUs / clipWidth;
+    const perUs = waveformPeaksPerSecond / 1e6;
+    final paint = Paint()
+      ..color = const Color(0xFF4FD18B)
+      ..strokeWidth = 1;
+    for (var x = 0; x < size.width; x++) {
+      final t0 = sourceInUs + (x + offsetX) * usPerPx;
+      var i0 = (t0 * perUs).floor();
+      var i1 = ((t0 + usPerPx) * perUs).ceil();
+      if (i0 >= peaks.length) break;
+      if (i0 < 0) i0 = 0;
+      if (i1 > peaks.length) i1 = peaks.length;
+      if (i1 <= i0) i1 = i0 + 1;
+      var m = 0;
+      for (var i = i0; i < i1; i++) {
+        if (peaks[i] > m) m = peaks[i];
+      }
+      if (m == 0) continue;
+      final h = math.sqrt(m / 255) * amp;
+      canvas.drawLine(
+          Offset(x + 0.5, mid - h), Offset(x + 0.5, mid + h), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_WavePainter old) =>
+      !identical(old.peaks, peaks) ||
+      old.sourceInUs != sourceInUs ||
+      old.durationUs != durationUs ||
+      old.clipWidth != clipWidth ||
+      old.offsetX != offsetX;
 }
 
 class _HeadPainter extends CustomPainter {

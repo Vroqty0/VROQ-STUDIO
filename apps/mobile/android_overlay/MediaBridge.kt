@@ -5,7 +5,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
+import android.media.AudioFormat
 import android.media.ExifInterface
+import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
@@ -19,12 +21,15 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.ByteOrder
 import java.util.concurrent.Executors
 
 /**
  * Channel "vroq/media": picks media with the system document picker (no
  * storage permission needed), copies it into the project folder with
  * progress, reads technical metadata and writes a small JPEG thumbnail.
+ * "waveform" decodes an asset's sound once and stores its peaks (one byte
+ * per 1/[PEAKS_PER_SECOND] s) for the timeline.
  *
  * Everything heavy runs on one background thread; results are posted back
  * on the main thread. Destination paths must be inside the app's private
@@ -39,6 +44,8 @@ class MediaBridge(
         private const val THUMB_MAX = 320
         private const val SPACE_MARGIN = 64L * 1024 * 1024
         private const val PART = ".part"
+        const val PEAKS_PER_SECOND = 50
+        private const val MAX_PEAKS = PEAKS_PER_SECOND * 60 * 60 * 4 // 4 hours
     }
 
     private val worker = Executors.newSingleThreadExecutor()
@@ -73,7 +80,131 @@ class MediaBridge(
                     }
                 }
             }
+            "waveform" -> {
+                val path = call.argument<String>("path")
+                val dest = call.argument<String>("dest")
+                if (path == null || dest == null) {
+                    result.error("ARG", "path and dest are required", null)
+                } else {
+                    runAsync(result) { waveform(insideAppData(path), insideAppData(dest)) }
+                }
+            }
             else -> result.notImplemented()
+        }
+    }
+
+    // ---------------------------------------------------------------- waveform
+
+    /**
+     * Decodes the first audio track to PCM and writes, for every
+     * 1/PEAKS_PER_SECOND s, the loudest sample of any channel scaled to
+     * 0..255. Returns {count, perSecond}; count 0 means no audio track.
+     */
+    private fun waveform(src: File, dest: File): Map<String, Any?> {
+        if (!src.isFile) throw BridgeError("missing", "Media file is missing")
+        val ex = MediaExtractor()
+        var codec: MediaCodec? = null
+        try {
+            ex.setDataSource(src.path)
+            var track = -1
+            for (i in 0 until ex.trackCount) {
+                if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    track = i
+                    break
+                }
+            }
+            if (track < 0) return mapOf("count" to 0, "perSecond" to PEAKS_PER_SECOND)
+            val format = ex.getTrackFormat(track)
+            ex.selectTrack(track)
+            var sampleRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            var float = false
+            val dec = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!)
+            codec = dec
+            dec.configure(format, null, null, 0)
+            dec.start()
+
+            val peaks = java.io.ByteArrayOutputStream(1 shl 16)
+            var perBucket = maxOf(1, sampleRate / PEAKS_PER_SECOND)
+            var inBucket = 0
+            var bucketMax = 0f
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            while (!outputDone && peaks.size() < MAX_PEAKS) {
+                if (!inputDone) {
+                    val ii = dec.dequeueInputBuffer(10_000)
+                    if (ii >= 0) {
+                        val buf = dec.getInputBuffer(ii)!!
+                        val n = ex.readSampleData(buf, 0)
+                        if (n < 0) {
+                            dec.queueInputBuffer(ii, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            dec.queueInputBuffer(ii, 0, n, ex.sampleTime, 0)
+                            ex.advance()
+                        }
+                    }
+                }
+                val oi = dec.dequeueOutputBuffer(info, 10_000)
+                if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val f = dec.outputFormat
+                    if (f.containsKey(MediaFormat.KEY_SAMPLE_RATE)) sampleRate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    if (f.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                        channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                    }
+                    float = Build.VERSION.SDK_INT >= 24 && f.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+                        f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                    perBucket = maxOf(1, sampleRate / PEAKS_PER_SECOND)
+                } else if (oi >= 0) {
+                    val out = dec.getOutputBuffer(oi)
+                    if (out != null && info.size > 0) {
+                        out.position(info.offset)
+                        out.limit(info.offset + info.size)
+                        val bytesPerSample = if (float) 4 else 2
+                        val frames = info.size / (bytesPerSample * channels)
+                        val order = out.order(ByteOrder.nativeOrder())
+                        val shorts = if (float) null else order.asShortBuffer()
+                        val floats = if (float) order.asFloatBuffer() else null
+                        var k = 0
+                        for (fi in 0 until frames) {
+                            var m = 0f
+                            for (c in 0 until channels) {
+                                val v = if (floats != null) {
+                                    kotlin.math.abs(floats.get(k))
+                                } else {
+                                    kotlin.math.abs(shorts!!.get(k).toInt()) / 32768f
+                                }
+                                if (v > m) m = v
+                                k++
+                            }
+                            if (m > bucketMax) bucketMax = m
+                            if (++inBucket >= perBucket) {
+                                peaks.write((bucketMax.coerceIn(0f, 1f) * 255f).toInt())
+                                inBucket = 0
+                                bucketMax = 0f
+                            }
+                        }
+                    }
+                    dec.releaseOutputBuffer(oi, false)
+                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputDone = true
+                }
+            }
+            if (inBucket > 0) peaks.write((bucketMax.coerceIn(0f, 1f) * 255f).toInt())
+
+            dest.parentFile?.mkdirs()
+            val tmp = File(dest.path + PART)
+            FileOutputStream(tmp).use { peaks.writeTo(it) }
+            if (!tmp.renameTo(dest)) throw BridgeError("io", "Could not save the waveform")
+            return mapOf("count" to peaks.size(), "perSecond" to PEAKS_PER_SECOND)
+        } catch (e: BridgeError) {
+            throw e
+        } catch (e: Exception) {
+            throw BridgeError("unsupported", e.message ?: "Audio could not be decoded")
+        } finally {
+            try { codec?.stop() } catch (ignored: Exception) {}
+            try { codec?.release() } catch (ignored: Exception) {}
+            ex.release()
         }
     }
 
