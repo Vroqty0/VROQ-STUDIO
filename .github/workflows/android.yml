@@ -20,9 +20,9 @@ jobs:
       BUILD_NUMBER: ${{ github.run_number }}
       VERSION: 0.1.${{ github.run_number }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -81,8 +81,12 @@ jobs:
         run: |
           set -euo pipefail
           KS="$RUNNER_TEMP/release.jks"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
-            -in apps/mobile/signing/release.jks.enc -out "$KS" -pass env:SIGNING_PASSWORD
+          if ! openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 \
+            -in apps/mobile/signing/release.jks.enc -out "$KS" -pass env:SIGNING_PASSWORD 2>/dev/null; then
+            rm -f "$KS"
+            echo "::error::VROQ_SIGNING_PASSWORD is wrong: the release key could not be decrypted. Unsigned APK is still uploaded; nothing is published."
+            exit 1
+          fi
           BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           mkdir -p dist
           "$BT/apksigner" sign --ks "$KS" --ks-key-alias vroq \
@@ -111,9 +115,10 @@ jobs:
             --target "$GITHUB_SHA"
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: vroq-studio-apk
           path: |
             dist/vroq-studio.apk
             apps/mobile/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
+          if-no-files-found: warn
