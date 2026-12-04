@@ -3,7 +3,7 @@
 _Son güncelleme: 2026-12-05_
 
 ## Mevcut faz
-**PHASE 2 — MEDYA: kod tamam, cihazda kabul testi bekliyor (Android öncelikli).** Son dilimler: 2e (ses kanalı karışımı, M4A, arka planda dışa aktarma, geçmiş), 2f (Medya Araçları), 2g (dalga formu). Dal `phase2e-audio-tools`, PR #5 (birleştirilmedi — önce cihaz testi). Üstüne 2h (YouTube'dan indir): dal `phase2h-youtube`, PR #6 (taban `phase2e-audio-tools`).
+**PHASE 2 — MEDYA: kod tamam, cihazda kabul testi bekliyor (Android öncelikli).** Son dilimler: 2e (ses kanalı karışımı, M4A, arka planda dışa aktarma, geçmiş), 2f (Medya Araçları), 2g (dalga formu). Dal `phase2e-audio-tools`, PR #5 (birleştirilmedi — önce cihaz testi). 2h (YouTube'dan indir) PR #6 ile `main`'e birleştirildi, sürüm 0.1.33 yayında (uygulama içi güncelleme).
 **Lisans değişti (2026-12-05):** YouTube indirme için NewPipeExtractor (GPL-3.0) eklendi → uygulama GPL-3.0-or-later (`LICENSE`, `docs/LICENSES.md`).
 Phase 1 kabul kriteri cihazda doğrulandı (sürüm 0.1.3).
 **FFmpeg Phase 2'den çıkarıldı** (aşağıda "FFmpeg kararı — güncelleme"): Phase 2'nin tüm araçları Media3 + MediaCodec ile çalışıyor.
