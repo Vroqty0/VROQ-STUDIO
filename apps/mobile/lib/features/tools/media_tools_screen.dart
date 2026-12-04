@@ -13,6 +13,7 @@ import '../common/project_actions.dart';
 import '../editor/export_sheet.dart' show exportErrorText;
 import '../history/export_history_screen.dart';
 import 'media_info_screen.dart';
+import 'youtube_screen.dart';
 
 /// Media Tools: work on any file from the phone without a project
 /// (compress, trim, merge, sound only, GIF, frame, metadata).
@@ -57,7 +58,36 @@ class MediaToolsScreen extends StatelessWidget {
               title: s.t('tools.title'),
               message: s.t('tools.unsupported'),
             )
-          else
+          else ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: VroqSpacing.sm),
+              child: VroqPanel(
+                onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => const YoutubeScreen())),
+                child: Row(
+                  children: [
+                    const Icon(Icons.smart_display_outlined,
+                        color: VroqColors.red),
+                    const SizedBox(width: VroqSpacing.lg),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(s.t('tools.youtube'),
+                              style: const TextStyle(
+                                  fontSize: 16, fontWeight: FontWeight.w600)),
+                          const SizedBox(height: 2),
+                          Text(s.t('tools.youtube.desc'),
+                              style: const TextStyle(
+                                  color: VroqColors.grey, fontSize: 12)),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right, color: VroqColors.grey),
+                  ],
+                ),
+              ),
+            ),
             for (final t in MediaTool.values)
               Padding(
                 padding: const EdgeInsets.only(bottom: VroqSpacing.sm),
@@ -86,6 +116,7 @@ class MediaToolsScreen extends StatelessWidget {
                   ),
                 ),
               ),
+          ],
           const SizedBox(height: VroqSpacing.sm),
           Text(s.t('tools.formatsNote'),
               style: const TextStyle(color: VroqColors.grey, fontSize: 12)),
