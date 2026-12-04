@@ -18,6 +18,7 @@ import '../platform/export_bridge.dart';
 import '../platform/media_bridge.dart';
 import '../platform/player_bridge.dart';
 import '../platform/tools_bridge.dart';
+import '../platform/youtube_bridge.dart';
 
 /// Holds the selected UI language and persists it.
 class LanguageController extends ChangeNotifier {
@@ -54,6 +55,7 @@ class AppServices {
     required this.exporter,
     required this.exportHistory,
     required this.tools,
+    required this.youtube,
   });
 
   final Directory rootDir;
@@ -75,6 +77,9 @@ class AppServices {
 
   /// Native media tools ("vroq/tools"); unsupported off Android.
   final ToolsBridge tools;
+
+  /// YouTube to MP4/M4A + gallery ("vroq/youtube"); unsupported off Android.
+  final YoutubeBridge youtube;
 
   /// Whether the app checks GitHub Releases for updates on start.
   final ValueNotifier<bool> autoUpdateCheck;
@@ -142,6 +147,9 @@ class AppServices {
       tools: Platform.isAndroid
           ? AndroidToolsBridge()
           : const UnsupportedToolsBridge(),
+      youtube: Platform.isAndroid
+          ? AndroidYoutubeBridge()
+          : const UnsupportedYoutubeBridge(),
     );
   }
 

@@ -8,6 +8,15 @@
 | SQLite | Public domain |
 | Rust std | MIT / Apache-2.0 |
 | AndroidX (core), Media3 ExoPlayer, Transformer, Effect | Apache-2.0 |
+| NewPipeExtractor v0.27.1 (YouTube indirme, JitPack) | **GPL-3.0-or-later** |
+| ↳ Rhino, jsoup, protobuf-javalite, nanojson, jsr305 | MPL-2.0 / MIT / BSD-3 / Public domain / Apache-2.0 |
+| desugar_jdk_libs_nio (yalnızca derleme, Java API desteği) | GPL-2.0 + Classpath Exception |
+
+## Uygulama lisansı (2026-12-05): GPL-3.0
+- YouTube indirme özelliği için NewPipeExtractor (GPL-3.0) eklendi. Bu yüzden **VROQ STUDIO'nun tamamı GPL-3.0-or-later** altında dağıtılır (`LICENSE`). Kaynak kodu zaten herkese açık GitHub deposunda; her APK sürümü bu depodaki bir commit'ten derlenir.
+- Bundan sonra eklenecek bağımlılıklar GPL-3.0 ile uyumlu olmalı (Apache-2.0, MIT, BSD, LGPL, MPL-2.0 uyumlu; kapalı kaynak SDK'lar değil).
+- Aşağıdaki "uygulama kapalı kaynak kalabilir" gerekçesi artık geçerli değil; FFmpeg için LGPL kuralı yine de geçerli (GPL bileşenleri ve patentli kodlayıcılar eklenmez).
+- Google Play, YouTube'dan indirme yapan uygulamaları kabul etmiyor; dağıtım GitHub Releases (uygulama içi güncelleme) ile sürer.
 
 ## FFmpeg kararı (2026-12-01): LGPL + MediaCodec
 - FFmpeg **LGPL-2.1+** yapılandırmasıyla derlenecek (`--disable-gpl --disable-nonfree`), Android'de ayrı `.so` olarak **dinamik** bağlanacak; kaynak/derleme betiği depoda tutulacak.

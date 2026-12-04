@@ -13,6 +13,10 @@
 - Media3 Transformer + Effect dependencies (MP4 export, ExportBridge.kt)
 - ExportService (foreground service while exports/tools run) and the
   notification + foreground-service permissions it needs
+- NewPipeExtractor (GPL-3.0, from JitPack) for YouTube downloads
+  (YoutubeBridge.kt), with core library desugaring and its R8 keep rules
+- WRITE_EXTERNAL_STORAGE up to Android 9 only (saving to the gallery;
+  Android 10+ uses MediaStore without a permission)
 """
 import re
 import shutil
@@ -42,6 +46,14 @@ for perm in perms:
             f'<uses-permission android:name="{perm}" />\n    <application',
             1,
         )
+
+if "WRITE_EXTERNAL_STORAGE" not in text:
+    text = text.replace(
+        "<application",
+        '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"\n'
+        '        android:maxSdkVersion="28" />\n    <application',
+        1,
+    )
 
 if "vroq_update_paths" not in text:
     provider = """
@@ -113,6 +125,55 @@ if marker not in g:
         '    implementation("androidx.media3:media3-effect:1.4.1")\n'
         '}\n'
     )
+marker = "// vroq: newpipe"
+if marker not in g:
+    kts = gradle.suffix == ".kts"
+    desugar_flag = (
+        "isCoreLibraryDesugaringEnabled = true" if kts else "coreLibraryDesugaringEnabled true"
+    )
+    g += (
+        f'\n{marker}\n'
+        f'android {{\n    compileOptions {{\n        {desugar_flag}\n    }}\n}}\n'
+        'dependencies {\n'
+        '    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")\n'
+        '    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.5")\n'
+        '}\n'
+    )
 gradle.write_text(g, encoding="utf-8")
+
+# JitPack, only for TeamNewPipe artifacts (extractor + nanojson).
+root_gradle = next(
+    (p for p in (app / "android" / "build.gradle.kts", app / "android" / "build.gradle") if p.exists()),
+    None,
+)
+if root_gradle is None:
+    sys.exit("android/build.gradle not found")
+rg = root_gradle.read_text(encoding="utf-8")
+marker = "// vroq: jitpack"
+if marker not in rg:
+    # Same syntax is valid in both Groovy and Kotlin DSL.
+    jitpack = (
+        f'{marker}\n'
+        '        maven {\n'
+        '            url = uri("https://jitpack.io")\n'
+        '            content { includeGroupByRegex("com\\\\.github\\\\.TeamNewPipe.*") }\n'
+        '        }'
+    )
+    if "mavenCentral()" in rg:
+        # Inside the generated allprojects { repositories { … } } block.
+        rg = rg.replace("mavenCentral()", "mavenCentral()\n        " + jitpack, 1)
+    else:
+        rg += f'\nallprojects {{\n    repositories {{\n        {jitpack}\n    }}\n}}\n'
+    root_gradle.write_text(rg, encoding="utf-8")
+
+# R8 rules: Flutter's release build adds app/proguard-rules.pro when present.
+rules_file = android / "proguard-rules.pro"
+rules = rules_file.read_text(encoding="utf-8") if rules_file.exists() else ""
+marker = "# vroq: newpipe"
+if marker not in rules:
+    rules += (overlay / "proguard-newpipe.pro").read_text(encoding="utf-8").replace(
+        "# Rules for NewPipeExtractor", marker, 1
+    )
+    rules_file.write_text(rules, encoding="utf-8")
 
 print("Android project patched:", manifest)

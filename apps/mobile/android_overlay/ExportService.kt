@@ -47,6 +47,10 @@ class ExportService : Service() {
         var active = false
             private set
 
+        /** Notification heading; null means "Exporting". Cleared by [stop]. */
+        @Volatile
+        var label: String? = null
+
         private var lastUpdate = 0L
         private var lastPercent = -1
 
@@ -65,6 +69,7 @@ class ExportService : Service() {
         fun stop(context: Context) {
             active = false
             onCancel = null
+            label = null
             context.stopService(Intent(context, ExportService::class.java))
             NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
         }
@@ -121,7 +126,7 @@ class ExportService : Service() {
             )
             return NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
-                .setContentTitle(if (tr) "Dışa aktarılıyor" else "Exporting")
+                .setContentTitle(label ?: if (tr) "Dışa aktarılıyor" else "Exporting")
                 .setContentText(if (percent >= 0) "$title · $percent%" else title)
                 .setProgress(100, percent.coerceAtLeast(0), percent < 0)
                 .setOngoing(true)
