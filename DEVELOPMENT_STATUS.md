@@ -1,14 +1,26 @@
 # DEVELOPMENT_STATUS
 
-_Son güncelleme: 2026-12-01_
+_Son güncelleme: 2026-12-05_
 
 ## Mevcut faz
-**PHASE 2 — MEDYA: kod tamam, cihazda kabul testi bekliyor (Android öncelikli).** Son dilimler: 2e (ses kanalı karışımı, M4A, arka planda dışa aktarma, geçmiş), 2f (Medya Araçları), 2g (dalga formu). Dal `phase2e-audio-tools`, PR #5 (birleştirilmedi — önce cihaz testi).
+**PHASE 2 — MEDYA: kod tamam, cihazda kabul testi bekliyor (Android öncelikli).** Son dilimler: 2e (ses kanalı karışımı, M4A, arka planda dışa aktarma, geçmiş), 2f (Medya Araçları), 2g (dalga formu). Dal `phase2e-audio-tools`, PR #5 (birleştirilmedi — önce cihaz testi). Üstüne 2h (YouTube'dan indir): dal `phase2h-youtube`, PR #6 (taban `phase2e-audio-tools`).
+**Lisans değişti (2026-12-05):** YouTube indirme için NewPipeExtractor (GPL-3.0) eklendi → uygulama GPL-3.0-or-later (`LICENSE`, `docs/LICENSES.md`).
 Phase 1 kabul kriteri cihazda doğrulandı (sürüm 0.1.3).
 **FFmpeg Phase 2'den çıkarıldı** (aşağıda "FFmpeg kararı — güncelleme"): Phase 2'nin tüm araçları Media3 + MediaCodec ile çalışıyor.
 
 ## Phase 2 kabul testi (cihazda yapılacak — `docs/TESTING_GUIDE.md`)
-İçe aktar → zaman çizelgesi (kırp/böl/taşı, geri al) → önizleme (müzik kanalı dahil) → MP4 ve M4A dışa aktar → başka uygulamaya geç (bildirimde ilerleme) → Cihaza kaydet / Paylaş → Medya Araçları'nın 7 aracı → Dışa aktarma geçmişi.
+İçe aktar → zaman çizelgesi (kırp/böl/taşı, geri al) → önizleme (müzik kanalı dahil) → MP4 ve M4A dışa aktar → başka uygulamaya geç (bildirimde ilerleme) → Cihaza kaydet / Paylaş → Medya Araçları'nın 7 aracı → YouTube'dan indir (1080p MP4, 360p MP4, M4A, iptal, galeride görünme) → Dışa aktarma geçmişi.
+
+## Phase 2h — YouTube'dan MP4/M4A, galeriye kaydet (CI'da derlendi + testler geçti, cihazda doğrulama bekliyor)
+- **Ekran:** Araçlar → en üstte "YouTube'dan indir". Bağlantı yapıştır (pano düğmesi) → Videoyu bul → başlık/kanal/süre/küçük resim → Video (MP4, kalite çipleri; varsayılan ≤1080p'nin en iyisi) ya da Ses (M4A) → İndir → bitince otomatik **Filmler/VROQ** ya da **Müzik/VROQ** (MediaStore) → Aç / Paylaş. Geçmişe `tool:youtube`.
+- **Yerel taraf:** `YoutubeBridge.kt`, kanal `vroq/youtube`. NewPipeExtractor v0.27.1 (JitPack, `HttpURLConnection` tabanlı kendi `Downloader`'ımız, OkHttp yok). Yalnızca yeniden kodlama gerektirmeyen biçimler sunulur: H.264 video-only (MP4) + en iyi AAC (orijinal ses dili öncelikli) → MediaMuxer ile birleştirme; tek dosya progresif MP4 (genelde 360p); AAC → düz M4A'ya yeniden paketleme. WebM/VP9/AV1/Opus bilerek dışarıda.
+- **İndirme:** 8 MB'lık `Range` istekleri (YouTube uzun istekleri yavaşlatıyor), parça başına 3 deneme, NewPipe'ın indirici başlıkları (Firefox UA). İlerleme %95'e kadar indirme, sonra birleştirme. 403/410 → `expired`, 429/bot doğrulaması → `blocked`.
+- **İş kuyruğu:** dışa aktarma/araçlarla ortak (`ExportService.active`); bildirim başlığı "İndiriliyor" (`ExportService.label`), İptal çalışır. Boş alan denetimi: tahmini boyutun 2 katı + 100 MB.
+- **Galeri:** Android 10+ izinsiz MediaStore (`IS_PENDING`); Android 9 ve altı `WRITE_EXTERNAL_STORAGE` (maxSdk 28) bir kez sorulur + medya taraması.
+- **Derleme:** `patch_android.py` → JitPack (yalnızca `com.github.TeamNewPipe*`), core library desugaring (`desugar_jdk_libs_nio` 2.1.5), `proguard-newpipe.pro` (Rhino, protobuf). APK 54,6 → 55,7 MB.
+- **Hatalar:** canlı yayın, yaş sınırı, gizli, bölge, ücretli, kullanılamıyor, engellendi, ayrıştırma, ağ, süresi dolmuş bağlantı, galeri, izin → TR/EN mesajlar.
+- **Testler:** `youtube_download_test` (5 test: 15 bağlantı biçimi, 11 geçersiz giriş, dosya adı, biçim ayrıştırma/sıralama/etiket, varsayılan kalite). CI run 47426558936: analyze temiz (yalnızca info), 63 uygulama testi geçti, APK derlendi.
+- **Sınırlar:** YouTube değiştikçe NewPipeExtractor güncellemesi gerekir (sürüm `patch_android.py`'de). Yaş sınırlı videolar oturum açılmadan inmez. 1080p üstü genelde yalnızca VP9/AV1 olduğu için sunulmaz. Paylaşım menüsünden (YouTube → Paylaş → VROQ) açma henüz yok.
 
 ## Phase 2e — ses kanalı karışımı, M4A, ön plan servisi, geçmiş (CI'da derlendi + testler geçti, cihazda doğrulama bekliyor)
 - **Karışım kuralı (önizleme = dışa aktarma):** görüntü ilk görünür video kanalından gelir; ses = o kanalın sesi (susturulmadıysa) + **susturulmamış tüm diğer ses kanalları**. Video varken ses kanalları görüntünün bitişinde kesilir. Görünür video kanalı yoksa zaman çizelgesi **yalnızca ses** olur: en uzun kanal bitene kadar çalar ve **M4A (AAC)** olarak dışa aktarılır.
@@ -75,6 +87,7 @@ Phase 1 kabul kriteri cihazda doğrulandı (sürüm 0.1.3).
 Rust çekirdeği (zaman matematiği, zaman kodu, SHA-256, C ABI), `.vroq` proje formatı (atomik kayıt, `.bak` kurtarma, göç altyapısı), SQLite indeks, 5 sekmeli mobil kabuk, TR/EN, uygulama içi güncelleme (GitHub Releases + SHA-256 + aynı imza), imzalı CI yayını.
 
 ## Bekleyen
+- YouTube: paylaşım menüsünden bağlantı alma (`ACTION_SEND` text/plain), indirileni doğrudan projeye ekleme.
 - Phase 2 cihaz kabul testi (2a–2g).
 - Phase 3 (düzenleme derinliği): çok katmanlı görüntü (bindirme, resim içinde resim), kanal başına ses düzeyi / geçişler, metin ve altyazı kanalları, klibi sürükleyerek taşıma, fling, mıknatıs.
 - İsteğe bağlı FFmpeg (LGPL) çözücü: yalnızca Android'in açamadığı biçimler gerçek bir sorun olursa (aşağıya bakın).
@@ -84,6 +97,7 @@ Rust çekirdeği (zaman matematiği, zaman kodu, SHA-256, C ABI), `.vroq` proje 
 Phase 2'nin hedefi olan içe aktarma, önizleme, düzenleme, dışa aktarma ve tüm Medya Araçları (sıkıştır, kırp, birleştir, ses, GIF, kare, meta veri) FFmpeg olmadan Media3 + MediaCodec ile yapıldı. FFmpeg'i şimdi eklemek APK'yı ~10–20 MB büyütür, CI süresini ABI başına ~10+ dk uzatır ve yalnızca platformun çözemediği nadir biçimlere (AVI/WMV, bazı MKV kodekleri, AC-3/DTS ses) yarar. Bu yüzden Phase 2 kapsamından çıkarıldı; ihtiyaç doğarsa ayrı bir "geniş biçim desteği" dilimi olarak (LGPL, yalnızca çözücüler, dinamik `.so`) eklenecek. Lisans kararı (`docs/LICENSES.md`) geçerliliğini korur.
 
 ## Bilinen hatalar / riskler
+- YouTube indirme: cihazda henüz denenmedi. YouTube istemci/imza değişiklikleri indirmeyi bozabilir (çözüm: NewPipeExtractor sürümünü yükseltmek). Google Play bu özelliği kabul etmez; dağıtım GitHub Releases ile.
 - Phase 2a–2g cihazda henüz denenmedi (Kotlin köprüleri ve dokunmatik hareketler yalnızca CI'da derlendi).
 - Ses karışımı: Media3 1.4.1'in çoklu dizi karıştırması cihazda ilk denenecek şeylerden; 2'den fazla kanallı (5.1) ses girişleri normalize edilemez ve dışa aktarma hatası verir. Ses kanalları arasındaki boşluk için sessiz WAV geçici olarak boşluk uzunluğu kadar yer kaplar (10 dk ≈ 105 MB).
 - Önizlemede ek ses kanalları ayrı oynatıcılarda çalar; video klip geçişlerindeki kısa tamponlamalarda ~120 ms'ye kadar kayma olabilir (sonra düzeltilir).
@@ -103,13 +117,13 @@ Phase 2'nin hedefi olan içe aktarma, önizleme, düzenleme, dışa aktarma ve t
 | Hedef | Durum |
 |---|---|
 | Rust (x86_64 Linux, Android arm64/armv7/x86_64) | ✅ |
-| Flutter Android APK | ✅ CI run 46733445885 (dal `phase2e-audio-tools`, 2e+2f+2g): analyze temiz (yalnızca info), 58 uygulama testi + 20 project_format testi geçti, APK derlendi |
+| Flutter Android APK | ✅ CI run 47426558936 (dal `phase2h-youtube`, 2e–2h): analyze temiz (yalnızca info), 63 uygulama testi + 20 project_format testi geçti, APK derlendi |
 | Windows | ❌ başlanmadı |
 
 ## Test sonuçları
 - Rust: 6 birim + 4 FFI testi.
 - project_format: + MediaInfo gidiş-dönüş, eski asset'ler, geçersiz meta veri/yol, asset dosya yardımcıları, `.part` temizliği.
-- Uygulama (58): + `media_tools_test`, `export_plan_test` karışım/M4A, `preview_controller_test` ek ses kanalları, `export_plan_test` (dışa aktarma dizisi, boyut, kare hızı, dosya adı), `clip_edit_test` (kırpma, bölme, taşıma, geri al), `timeline_ops` (uzantı seçimi, ardışık yerleştirme, kilitli kanal, ripple silme, asset kaldırma sonrası geçerli manifest), `ProbedMedia` ayrıştırma, süre biçimi.
+- Uygulama (63): + `youtube_download_test`, `media_tools_test`, `export_plan_test` karışım/M4A, `preview_controller_test` ek ses kanalları, `export_plan_test` (dışa aktarma dizisi, boyut, kare hızı, dosya adı), `clip_edit_test` (kırpma, bölme, taşıma, geri al), `timeline_ops` (uzantı seçimi, ardışık yerleştirme, kilitli kanal, ripple silme, asset kaldırma sonrası geçerli manifest), `ProbedMedia` ayrıştırma, süre biçimi.
 
 ## Engeller
 - Bu oturumda Flutter/Dart/Android SDK yok (ağ kısıtlı) → derleme ve testler CI'da.
