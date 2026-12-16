@@ -1,6 +1,6 @@
 # DEVELOPMENT_STATUS
 
-_Son güncelleme: 2026-12-05_
+_Son güncelleme: 2026-12-16_
 
 ## Mevcut faz
 **PHASE 2 — MEDYA: kod tamam, cihazda kabul testi bekliyor (Android öncelikli).** Son dilimler: 2e (ses kanalı karışımı, M4A, arka planda dışa aktarma, geçmiş), 2f (Medya Araçları), 2g (dalga formu). Dal `phase2e-audio-tools`, PR #5 (birleştirilmedi — önce cihaz testi). 2h (YouTube'dan indir) PR #6 ile `main`'e birleştirildi, sürüm 0.1.33 yayında (uygulama içi güncelleme).
@@ -11,12 +11,12 @@ Phase 1 kabul kriteri cihazda doğrulandı (sürüm 0.1.3).
 ## Phase 2 kabul testi (cihazda yapılacak — `docs/TESTING_GUIDE.md`)
 İçe aktar → zaman çizelgesi (kırp/böl/taşı, geri al) → önizleme (müzik kanalı dahil) → MP4 ve M4A dışa aktar → başka uygulamaya geç (bildirimde ilerleme) → Cihaza kaydet / Paylaş → Medya Araçları'nın 7 aracı → YouTube'dan indir (1080p MP4, 360p MP4, M4A, iptal, galeride görünme) → Dışa aktarma geçmişi.
 
-## Phase 2i — Instagram'dan MP4/M4A (kod yazıldı; CI ve cihaz testi bekliyor)
+## Phase 2i — Instagram'dan MP4/M4A (CI'da derlendi + testler geçti, cihazda doğrulama bekliyor)
 - **Ekran:** YouTube ile aynı ekran ("YouTube / Instagram'dan indir"); bağlantının türü kendiliğinden anlaşılır. Gönderi, Reels, IGTV ve `/share/` bağlantıları. Birden çok videolu gönderide 1, 2, 3… seçimi. Geçmişe `tool:instagram`.
 - **Okuma:** Instagram, uygulamadan atılan çıplak HTTP isteklerine boş yanıt verdiği için herkese açık sayfa görünmeyen bir WebView'da açılır (`InstagramPageReader.kt`; hesap yok, yalnızca instagram.com'da gezinir, en fazla ~25 sn). Sayfanın veri betikleri Dart'a gelir; video adresini `instagram_download.dart` bulur (saf Dart). Gönderi sayfası boşsa herkese açık gömme (`/embed/captioned/`) sayfası denenir.
 - **İndirme:** hazır MP4, `YoutubeBridge` iş kuyruğuyla iner; yalnızca `*.cdninstagram.com` ve `*.fbcdn.net` adresleri kabul edilir. M4A = MP4'ün AAC izi, yeniden kodlama yok.
 - **Sınırlar:** oturum isteyen gönderiler, gizli hesaplar ve hikâyeler bilerek yok. Instagram sayfa yapısını değiştirirse ayrıştırma güncellenmeli.
-- **Testler:** `instagram_download_test` (bağlantılar, kimlik, ayrıştırma, yanlış gönderi koruması, çoklu gönderi, gömme yedeği, hata kodları).
+- **Testler:** `instagram_download_test` (bağlantılar, kimlik, ayrıştırma, yanlış gönderi koruması, çoklu gönderi, gömme yedeği, hata kodları; 11 test). CI run 49875630298: analyze temiz (yalnızca info), 74 uygulama testi geçti, APK derlendi (55,9 MB).
 
 ## Phase 2h — YouTube'dan MP4/M4A, galeriye kaydet (CI'da derlendi + testler geçti, cihazda doğrulama bekliyor)
 - **Ekran:** Araçlar → en üstte "YouTube'dan indir". Bağlantı yapıştır (pano düğmesi) → Videoyu bul → başlık/kanal/süre/küçük resim → Video (MP4, kalite çipleri; varsayılan ≤1080p'nin en iyisi) ya da Ses (M4A) → İndir → bitince otomatik **Filmler/VROQ** ya da **Müzik/VROQ** (MediaStore) → Aç / Paylaş. Geçmişe `tool:youtube`.
