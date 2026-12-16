@@ -78,7 +78,7 @@ class AppServices {
   /// Native media tools ("vroq/tools"); unsupported off Android.
   final ToolsBridge tools;
 
-  /// YouTube to MP4/M4A + gallery ("vroq/youtube"); unsupported off Android.
+  /// YouTube / Instagram to MP4/M4A + gallery ("vroq/youtube"); unsupported off Android.
   final YoutubeBridge youtube;
 
   /// Whether the app checks GitHub Releases for updates on start.

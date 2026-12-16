@@ -65,7 +65,11 @@ import kotlin.math.roundToInt
  *   without re-encoding: progressive MP4, H.264 video-only + AAC (muxed
  *   here), and AAC audio. WebM/VP9/AV1/Opus are left out on purpose so no
  *   decoder or encoder is needed.
- * - download(formatId): one job at a time (shared with export/tools through
+ * - readInstagramPage(url): opens a public Instagram page off screen
+ *   (InstagramPageReader); Dart finds the video's address in it.
+ * - download(formatId, url?): with a url, that finished MP4 from Instagram's
+ *   media servers is fetched (kind "audio" keeps only its AAC track).
+ *   One job at a time (shared with export/tools through
  *   ExportService.active). Streams are fetched in ranged chunks (YouTube
  *   throttles long single requests), then remuxed with MediaMuxer into a
  *   plain MP4 / M4A in cache/tools/. "progress" calls go to Dart.
@@ -116,6 +120,7 @@ class YoutubeBridge(
         val fps: Int,
         val bitrate: Int,
         val sizeBytes: Long,
+        val direct: String? = null, // finished MP4 at this address
     )
 
     private class Resolved(val url: String, val title: String, val formats: List<Format>)
@@ -125,6 +130,7 @@ class YoutubeBridge(
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var resolved: Resolved? = null
     private var job: Job? = null
+    private val instagram = InstagramPageReader(activity)
     private var pendingGallery: Pair<File, MethodChannel.Result>? = null
 
     private val toolsDir: File get() = File(activity.cacheDir, "tools")
@@ -136,6 +142,11 @@ class YoutubeBridge(
                     val url = call.argument<String>("url") ?: throw IllegalArgumentException("url")
                     async(result) { resolve(url) }
                 }
+                "readInstagramPage" -> instagram.read(
+                    call.argument<String>("url") ?: throw IllegalArgumentException("url"),
+                    onPage = { result.success(it) },
+                    onError = { code, message -> result.error(code, message, null) },
+                )
                 "download" -> download(call, result)
                 "cancel" -> {
                     cancel()
@@ -164,6 +175,7 @@ class YoutubeBridge(
 
     fun dispose() {
         cancel()
+        instagram.cancel()
         io.shutdown()
         worker.shutdownNow()
     }
@@ -355,10 +367,15 @@ class YoutubeBridge(
 
     private fun download(call: MethodCall, result: MethodChannel.Result) {
         if (job != null || ExportService.active) throw BridgeError("busy", "Another job is running")
-        val r = resolved ?: throw BridgeError("ARG", "Nothing resolved")
         val id = call.argument<String>("formatId") ?: throw IllegalArgumentException("formatId")
-        val format = r.formats.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown format $id")
-        val baseName = safeBase(call.argument<String>("baseName") ?: r.title)
+        val url = call.argument<String>("url")
+        val format = if (url != null) {
+            directFormat(id, url, call)
+        } else {
+            val r = resolved ?: throw BridgeError("ARG", "Nothing resolved")
+            r.formats.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown format $id")
+        }
+        val baseName = safeBase(call.argument<String>("baseName") ?: resolved?.title ?: "")
 
         toolsDir.mkdirs()
         val need = if (format.sizeBytes > 0) format.sizeBytes * 2 + SPACE_MARGIN else SPACE_MARGIN
@@ -382,6 +399,21 @@ class YoutubeBridge(
         }
     }
 
+    private fun directFormat(id: String, url: String, call: MethodCall): Format {
+        require(InstagramPageReader.isInstagramMedia(Uri.parse(url))) { "Not an Instagram media address" }
+        return Format(
+            id = id,
+            kind = if (call.argument<String>("kind") == "audio") "audio" else "video",
+            video = null,
+            audio = null,
+            height = call.argument<Int>("height") ?: 0,
+            fps = 0,
+            bitrate = 0,
+            sizeBytes = -1L,
+            direct = url,
+        )
+    }
+
     private fun cancel() {
         val j = job ?: return
         j.cancelled = true
@@ -391,6 +423,21 @@ class YoutubeBridge(
 
     /** Worker thread. Returns the finished file in cache/tools/. */
     private fun runDownload(j: Job, f: Format, baseName: String): File {
+        val ext = if (f.kind == "audio") "m4a" else "mp4"
+        val temp = File(j.work, "out.$ext")
+        if (f.direct != null) {
+            val source = File(j.work, "part0")
+            fetch(j, f.direct, source) { got, len ->
+                if (len > 0) j.progress(got.toDouble() / len * 0.95)
+            }
+            if (j.cancelled) throw InterruptedIOException("cancelled")
+            if (f.kind == "audio") {
+                mux(listOf(source), temp, "audio/")
+            } else if (!source.renameTo(temp)) {
+                source.copyTo(temp, overwrite = true)
+            }
+            return publish(j, temp, "$baseName.$ext")
+        }
         val parts = listOfNotNull(f.video, f.audio)
         val sizes = parts.map { length(it, if (it is VideoStream) it.bitrate else f.bitrate, 0) }
         val total = if (sizes.all { it > 0 }) sizes.sum() else -1L
@@ -409,16 +456,19 @@ class YoutubeBridge(
         }
         if (j.cancelled) throw InterruptedIOException("cancelled")
 
-        val ext = if (f.kind == "audio") "m4a" else "mp4"
-        val temp = File(j.work, "out.$ext")
         when {
             f.video != null && f.audio != null -> mux(listOf(files[0], files[1]), temp)
             f.kind == "audio" -> mux(listOf(files[0]), temp) // DASH m4a → plain m4a
             else -> files[0].copyTo(temp, overwrite = true) // progressive MP4 is ready
         }
+        return publish(j, temp, "$baseName.$ext")
+    }
+
+    /** Moves the finished [temp] file to cache/tools/ under a free name. */
+    private fun publish(j: Job, temp: File, name: String): File {
         if (!temp.isFile || temp.length() == 0L) throw BridgeError("export", "Empty output")
         j.progress(1.0)
-        val output = uniqueOutput("$baseName.$ext")
+        val output = uniqueOutput(name)
         if (!temp.renameTo(output)) temp.copyTo(output, overwrite = true)
         return output
     }
@@ -511,9 +561,10 @@ class YoutubeBridge(
 
     /**
      * Copies every track of [inputs] into one MP4/M4A without re-encoding,
-     * interleaving samples by time.
+     * interleaving samples by time. [only] limits it to one kind of track,
+     * e.g. "audio/".
      */
-    private fun mux(inputs: List<File>, output: File) {
+    private fun mux(inputs: List<File>, output: File, only: String = "") {
         val extractors = ArrayList<MediaExtractor>()
         var muxer: MediaMuxer? = null
         try {
@@ -530,6 +581,7 @@ class YoutubeBridge(
                     val fmt = ex.getTrackFormat(i)
                     val mime = fmt.getString(android.media.MediaFormat.KEY_MIME) ?: continue
                     if (!mime.startsWith("video/") && !mime.startsWith("audio/")) continue
+                    if (!mime.startsWith(only)) continue
                     if (picked) continue // one track per file
                     ex.selectTrack(i)
                     if (fmt.containsKey(android.media.MediaFormat.KEY_MAX_INPUT_SIZE)) {
@@ -687,7 +739,7 @@ class YoutubeBridge(
     private fun safeBase(raw: String): String {
         var n = raw.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_").trim().trimStart('.')
         if (n.length > MAX_FILE_NAME - 20) n = n.substring(0, MAX_FILE_NAME - 20).trim()
-        return n.ifBlank { "YouTube" }
+        return n.ifBlank { "Video" }
     }
 
     private fun uniqueOutput(name: String): File {

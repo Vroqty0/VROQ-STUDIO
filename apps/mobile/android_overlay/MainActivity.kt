@@ -17,7 +17,7 @@ import java.io.File
  * - "vroq/player": timeline preview playback (see PlayerBridge).
  * - "vroq/export": timeline to MP4/M4A, save and share (see ExportBridge).
  * - "vroq/tools": Media Tools screen (see ToolsBridge).
- * - "vroq/youtube": YouTube to MP4/M4A + save to gallery (see YoutubeBridge).
+ * - "vroq/youtube": YouTube / Instagram to MP4/M4A + save to gallery (see YoutubeBridge).
  *
  * Hands a downloaded, already SHA-256-verified update APK to the Android
  * package installer. Android itself then checks that the APK is signed with

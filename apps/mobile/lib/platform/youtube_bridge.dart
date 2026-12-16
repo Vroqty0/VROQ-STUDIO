@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../domain/instagram_download.dart';
 import '../domain/youtube_download.dart';
 import 'export_bridge.dart';
 
@@ -21,16 +22,21 @@ class GallerySave {
 ///
 /// Errors are [PlatformException]s with code `live`, `no_stream`, `age`,
 /// `private`, `region`, `paid`, `unavailable`, `blocked`, `extract`,
-/// `network`, `expired`, `no_space`, `busy`, `cancelled`, `export`
+/// `network`, `expired`, `unsupported` (no sound in the video),
+/// `no_space`, `busy`, `cancelled`, `export`
 /// (mux failure), `gallery`, `permission`, `no_app` or `io`.
 abstract class YoutubeBridge {
   bool get isSupported;
 
   Future<YoutubeVideo> resolve(String url);
 
-  /// Downloads [formatId] of the last resolved video into the app cache.
+  /// Opens a public Instagram page off screen and returns its data.
+  Future<InstagramPage> readInstagramPage(String url);
+
+  /// Downloads [format] into the app cache: a stream of the last resolved
+  /// YouTube video, or the direct address an Instagram format carries.
   Future<ExportedFile> download(
-    String formatId, {
+    YoutubeFormat format, {
     required String baseName,
     void Function(double progress)? onProgress,
   });
@@ -67,15 +73,31 @@ class AndroidYoutubeBridge implements YoutubeBridge {
   }
 
   @override
+  Future<InstagramPage> readInstagramPage(String url) async {
+    final r = await _channel
+        .invokeMapMethod<Object?, Object?>('readInstagramPage', {'url': url});
+    if (r == null) throw const FormatException('Empty answer');
+    return InstagramPage.fromMap(r);
+  }
+
+  @override
   Future<ExportedFile> download(
-    String formatId, {
+    YoutubeFormat format, {
     required String baseName,
     void Function(double progress)? onProgress,
   }) async {
     _onProgress = onProgress;
     try {
       final r = await _channel.invokeMapMethod<Object?, Object?>(
-          'download', {'formatId': formatId, 'baseName': baseName});
+          'download', {
+        'formatId': format.id,
+        'baseName': baseName,
+        if (format.url != null) ...{
+          'url': format.url,
+          'kind': format.kind.name,
+          'height': format.height,
+        },
+      });
       final path = r?['path'];
       if (path is! String) throw const FormatException('Empty download');
       final size = r?['sizeBytes'];
@@ -122,13 +144,16 @@ class UnsupportedYoutubeBridge implements YoutubeBridge {
   @override
   bool get isSupported => false;
 
-  Never _no() => throw UnsupportedError('YouTube download is not available here');
+  Never _no() => throw UnsupportedError('Video download is not available here');
 
   @override
   Future<YoutubeVideo> resolve(String url) async => _no();
 
   @override
-  Future<ExportedFile> download(String formatId,
+  Future<InstagramPage> readInstagramPage(String url) async => _no();
+
+  @override
+  Future<ExportedFile> download(YoutubeFormat format,
           {required String baseName,
           void Function(double progress)? onProgress}) async =>
       _no();

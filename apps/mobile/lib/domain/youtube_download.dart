@@ -59,7 +59,7 @@ String? normalizeYoutubeUrl(String input) {
 
 /// File name (without extension) for a video title: unsafe characters
 /// replaced, at most 60 characters.
-String youtubeBaseName(String title) {
+String youtubeBaseName(String title, {String fallback = 'YouTube'}) {
   var n = title
       .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1f]'), '_')
       .replaceAll(RegExp(r'\s+'), ' ')
@@ -67,8 +67,12 @@ String youtubeBaseName(String title) {
   while (n.startsWith('.')) {
     n = n.substring(1);
   }
-  if (n.length > 60) n = n.substring(0, 60).trim();
-  return n.isEmpty ? 'YouTube' : n;
+  if (n.length > 60) {
+    // Do not cut an emoji in half.
+    final half = (n.codeUnitAt(59) & 0xFC00) == 0xD800;
+    n = n.substring(0, half ? 59 : 60).trim();
+  }
+  return n.isEmpty ? fallback : n;
 }
 
 enum YoutubeKind { video, audio }
@@ -82,6 +86,7 @@ class YoutubeFormat {
     this.fps = 0,
     this.bitrate = 0,
     this.sizeBytes,
+    this.url,
   });
 
   final String id;
@@ -97,11 +102,16 @@ class YoutubeFormat {
   /// Exact or estimated size; null when unknown.
   final int? sizeBytes;
 
+  /// Direct address of a finished MP4 (Instagram); null for YouTube, where
+  /// the native side keeps the streams of the last resolved video.
+  final String? url;
+
   /// "1080p60", "720p", or "128 kb/s" for audio.
   String get label {
     if (kind == YoutubeKind.audio) {
       return bitrate > 0 ? '${(bitrate / 1000).round()} kb/s' : 'M4A';
     }
+    if (height <= 0) return 'MP4';
     return fps > 30 ? '${height}p$fps' : '${height}p';
   }
 
@@ -120,7 +130,7 @@ class YoutubeFormat {
   }
 }
 
-/// What the screen shows after a link is resolved.
+/// What the screen shows after a link (YouTube or Instagram) is resolved.
 class YoutubeVideo {
   const YoutubeVideo({
     required this.title,

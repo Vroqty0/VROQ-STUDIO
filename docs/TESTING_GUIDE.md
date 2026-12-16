@@ -32,5 +32,6 @@ cd apps/mobile && flutter test
 5. Video 1'i sustur (gizlemeden) → MP4'te yalnızca müzik duyulur.
 6. Bildirimden İptal → "Dışa aktarma iptal edildi"; Daha Fazla → Dışa aktarma geçmişi'nde bitti/iptal satırları.
 7. Araçlar: Medya bilgisi (video + fotoğraf), Sıkıştır 720p (dikey video yönü doğru mu), Kırp (ses dosyası → M4A), Birleştir (2 video, sıra değiştir), Sesi çıkar (MP3 → M4A), GIF (5 sn, 480 px), Kare kaydet. Her birinde Paylaş ve Cihaza kaydet.
+8. Araçlar → YouTube / Instagram'dan indir (ayrıntı: 2i): herkese açık bir Reels (MP4 ve M4A), birden çok videolu gönderi, yalnızca fotoğraflı gönderi ("bu gönderide video yok"), gizli hesap gönderisi (anlaşılır hata), İptal. Ardından bir YouTube bağlantısı hâlâ inmeli.
 
 Test geçti demek için testin gerçekten çalıştırılmış olması gerekir.
