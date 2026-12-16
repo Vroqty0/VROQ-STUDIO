@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../../app/services.dart';
 import '../../core/format.dart';
 import '../../data/export_history_repository.dart';
+import '../../domain/instagram_download.dart';
 import '../../domain/youtube_download.dart';
 import '../../l10n/strings.dart';
 import '../../platform/export_bridge.dart';
@@ -12,14 +13,19 @@ import '../../platform/youtube_bridge.dart';
 import '../common/project_actions.dart';
 import 'media_tools_screen.dart' show toolErrorText;
 
-/// User-facing text for a YouTube download failure.
-String youtubeErrorText(S s, Object error) {
+/// User-facing text for a download failure.
+String youtubeErrorText(S s, Object error, {bool instagram = false}) {
+  if (error is InstagramException) return s.t('ig.err.${error.code}');
   if (error is PlatformException) {
     const known = {
       'live', 'no_stream', 'age', 'private', 'region', 'paid', 'unavailable',
       'blocked', 'extract', 'network', 'expired', 'gallery', 'permission',
       'no_app',
     };
+    const instagramOwn = {'blocked', 'extract', 'network', 'unsupported'};
+    if (instagram && instagramOwn.contains(error.code)) {
+      return s.t('ig.err.${error.code}', {'e': error.message ?? ''});
+    }
     if (known.contains(error.code)) {
       return s.t('yt.err.${error.code}', {'e': error.message ?? ''});
     }
@@ -27,8 +33,8 @@ String youtubeErrorText(S s, Object error) {
   return toolErrorText(s, error);
 }
 
-/// Paste a YouTube link, pick MP4 (quality) or M4A, download, and the file
-/// goes straight to the gallery (Movies/VROQ) or music (Music/VROQ).
+/// Paste a YouTube or Instagram link, pick MP4 (quality) or M4A, download,
+/// and the file goes straight to the gallery (Movies/VROQ) or music (Music/VROQ).
 class YoutubeScreen extends StatefulWidget {
   const YoutubeScreen({super.key, this.initialText});
 
@@ -43,7 +49,11 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
       TextEditingController(text: widget.initialText ?? '');
   bool _loading = false;
   String? _error;
+
+  /// What the link holds: one video, or several for an Instagram carousel.
+  List<YoutubeVideo> _videos = const [];
   YoutubeVideo? _video;
+  bool _instagram = false;
   YoutubeKind _kind = YoutubeKind.video;
   YoutubeFormat? _videoFormat;
 
@@ -72,8 +82,11 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
   Future<void> _resolve() async {
     final s = S.of(context);
     FocusScope.of(context).unfocus();
-    final url = normalizeYoutubeUrl(_link.text);
-    if (url == null) {
+    final bridge = ServicesScope.of(context).youtube;
+    final youtube = normalizeYoutubeUrl(_link.text);
+    final instagram =
+        youtube == null ? normalizeInstagramUrl(_link.text) : null;
+    if (youtube == null && instagram == null) {
       setState(() {
         _error = s.t('yt.err.invalid_url');
         _video = null;
@@ -84,20 +97,31 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
       _loading = true;
       _error = null;
       _video = null;
+      _instagram = instagram != null;
     });
     try {
-      final v = await ServicesScope.of(context).youtube.resolve(url);
+      final videos = instagram != null
+          ? await resolveInstagram(instagram, bridge.readInstagramPage)
+          : [await bridge.resolve(youtube!)];
       if (!mounted) return;
       setState(() {
-        _video = v;
-        _videoFormat = v.defaultVideo();
-        _kind = _videoFormat != null ? YoutubeKind.video : YoutubeKind.audio;
+        _videos = videos;
+        _select(videos.first);
       });
     } catch (e) {
-      if (mounted) setState(() => _error = youtubeErrorText(s, e));
+      if (mounted) {
+        setState(() => _error =
+            youtubeErrorText(s, e, instagram: instagram != null));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  void _select(YoutubeVideo v) {
+    _video = v;
+    _videoFormat = v.defaultVideo();
+    _kind = _videoFormat != null ? YoutubeKind.video : YoutubeKind.audio;
   }
 
   YoutubeFormat? get _chosen => _kind == YoutubeKind.audio
@@ -111,20 +135,22 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
     final s = S.of(context);
     final services = ServicesScope.of(context);
     final bridge = services.youtube;
-    final baseName = youtubeBaseName(video.title);
+    final instagram = _instagram;
+    final baseName = youtubeBaseName(video.title,
+        fallback: instagram ? 'Instagram' : 'YouTube');
 
     final outcome = await showDialog<Object>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _ProgressDialog(
-          bridge: bridge, formatId: format.id, baseName: baseName),
+          bridge: bridge, format: format, baseName: baseName),
     );
     try {
       await services.exportHistory.record(
         fileName: outcome is ExportedFile
             ? outcome.path.split('/').last
             : '$baseName.${format.extension}',
-        preset: 'tool:youtube',
+        preset: instagram ? 'tool:instagram' : 'tool:youtube',
         status: switch (outcome) {
           ExportedFile _ => ExportStatus.done,
           PlatformException(code: 'cancelled') => ExportStatus.cancelled,
@@ -157,7 +183,8 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
       case PlatformException(code: 'cancelled'):
         showMessage(context, s.t('tools.cancelled'));
       case final Object error:
-        showMessage(context, youtubeErrorText(s, error));
+        showMessage(
+            context, youtubeErrorText(s, error, instagram: instagram));
       case null:
         break;
     }
@@ -169,11 +196,11 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
     final supported = ServicesScope.of(context).youtube.isSupported;
     final video = _video;
     return Scaffold(
-      appBar: AppBar(title: Text(s.t('tools.youtube'))),
+      appBar: AppBar(title: Text(s.t('tools.download'))),
       body: !supported
           ? VroqEmptyState(
               icon: Icons.smart_display_outlined,
-              title: s.t('tools.youtube'),
+              title: s.t('tools.download'),
               message: s.t('tools.unsupported'),
             )
           : ListView(
@@ -186,7 +213,7 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
                   onSubmitted: (_) => _resolve(),
                   decoration: InputDecoration(
                     labelText: s.t('yt.link'),
-                    hintText: 'https://youtu.be/…',
+                    hintText: 'youtu.be/… , instagram.com/reel/…',
                     border: const OutlineInputBorder(),
                     suffixIcon: IconButton(
                       tooltip: s.t('yt.paste'),
@@ -222,6 +249,24 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
     final audio = video.audioFormat;
     final chosen = _chosen;
     return [
+      if (_videos.length > 1) ...[
+        Text(s.t('ig.several', {'n': '${_videos.length}'}),
+            style: const TextStyle(color: VroqColors.textSecondary)),
+        const SizedBox(height: VroqSpacing.xs),
+        Wrap(
+          spacing: VroqSpacing.sm,
+          runSpacing: VroqSpacing.xs,
+          children: [
+            for (final (i, v) in _videos.indexed)
+              ChoiceChip(
+                label: Text('${i + 1}'),
+                selected: identical(v, video),
+                onSelected: (_) => setState(() => _select(v)),
+              ),
+          ],
+        ),
+        const SizedBox(height: VroqSpacing.md),
+      ],
       VroqPanel(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -328,10 +373,10 @@ class _YoutubeScreenState extends State<YoutubeScreen> {
 
 class _ProgressDialog extends StatefulWidget {
   const _ProgressDialog(
-      {required this.bridge, required this.formatId, required this.baseName});
+      {required this.bridge, required this.format, required this.baseName});
 
   final YoutubeBridge bridge;
-  final String formatId;
+  final YoutubeFormat format;
   final String baseName;
 
   @override
@@ -351,7 +396,7 @@ class _ProgressDialogState extends State<_ProgressDialog> {
   Future<void> _run() async {
     Object outcome;
     try {
-      outcome = await widget.bridge.download(widget.formatId,
+      outcome = await widget.bridge.download(widget.format,
           baseName: widget.baseName, onProgress: (p) {
         if (mounted) setState(() => _progress = p);
       });

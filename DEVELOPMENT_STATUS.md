@@ -11,6 +11,13 @@ Phase 1 kabul kriteri cihazda doğrulandı (sürüm 0.1.3).
 ## Phase 2 kabul testi (cihazda yapılacak — `docs/TESTING_GUIDE.md`)
 İçe aktar → zaman çizelgesi (kırp/böl/taşı, geri al) → önizleme (müzik kanalı dahil) → MP4 ve M4A dışa aktar → başka uygulamaya geç (bildirimde ilerleme) → Cihaza kaydet / Paylaş → Medya Araçları'nın 7 aracı → YouTube'dan indir (1080p MP4, 360p MP4, M4A, iptal, galeride görünme) → Dışa aktarma geçmişi.
 
+## Phase 2i — Instagram'dan MP4/M4A (kod yazıldı; CI ve cihaz testi bekliyor)
+- **Ekran:** YouTube ile aynı ekran ("YouTube / Instagram'dan indir"); bağlantının türü kendiliğinden anlaşılır. Gönderi, Reels, IGTV ve `/share/` bağlantıları. Birden çok videolu gönderide 1, 2, 3… seçimi. Geçmişe `tool:instagram`.
+- **Okuma:** Instagram, uygulamadan atılan çıplak HTTP isteklerine boş yanıt verdiği için herkese açık sayfa görünmeyen bir WebView'da açılır (`InstagramPageReader.kt`; hesap yok, yalnızca instagram.com'da gezinir, en fazla ~25 sn). Sayfanın veri betikleri Dart'a gelir; video adresini `instagram_download.dart` bulur (saf Dart). Gönderi sayfası boşsa herkese açık gömme (`/embed/captioned/`) sayfası denenir.
+- **İndirme:** hazır MP4, `YoutubeBridge` iş kuyruğuyla iner; yalnızca `*.cdninstagram.com` ve `*.fbcdn.net` adresleri kabul edilir. M4A = MP4'ün AAC izi, yeniden kodlama yok.
+- **Sınırlar:** oturum isteyen gönderiler, gizli hesaplar ve hikâyeler bilerek yok. Instagram sayfa yapısını değiştirirse ayrıştırma güncellenmeli.
+- **Testler:** `instagram_download_test` (bağlantılar, kimlik, ayrıştırma, yanlış gönderi koruması, çoklu gönderi, gömme yedeği, hata kodları).
+
 ## Phase 2h — YouTube'dan MP4/M4A, galeriye kaydet (CI'da derlendi + testler geçti, cihazda doğrulama bekliyor)
 - **Ekran:** Araçlar → en üstte "YouTube'dan indir". Bağlantı yapıştır (pano düğmesi) → Videoyu bul → başlık/kanal/süre/küçük resim → Video (MP4, kalite çipleri; varsayılan ≤1080p'nin en iyisi) ya da Ses (M4A) → İndir → bitince otomatik **Filmler/VROQ** ya da **Müzik/VROQ** (MediaStore) → Aç / Paylaş. Geçmişe `tool:youtube`.
 - **Yerel taraf:** `YoutubeBridge.kt`, kanal `vroq/youtube`. NewPipeExtractor v0.27.1 (JitPack, `HttpURLConnection` tabanlı kendi `Downloader`'ımız, OkHttp yok). Yalnızca yeniden kodlama gerektirmeyen biçimler sunulur: H.264 video-only (MP4) + en iyi AAC (orijinal ses dili öncelikli) → MediaMuxer ile birleştirme; tek dosya progresif MP4 (genelde 360p); AAC → düz M4A'ya yeniden paketleme. WebM/VP9/AV1/Opus bilerek dışarıda.

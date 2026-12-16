@@ -73,11 +73,11 @@ class MediaToolsScreen extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(s.t('tools.youtube'),
+                          Text(s.t('tools.download'),
                               style: const TextStyle(
                                   fontSize: 16, fontWeight: FontWeight.w600)),
                           const SizedBox(height: 2),
-                          Text(s.t('tools.youtube.desc'),
+                          Text(s.t('tools.download.desc'),
                               style: const TextStyle(
                                   color: VroqColors.grey, fontSize: 12)),
                         ],
